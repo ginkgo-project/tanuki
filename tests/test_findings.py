@@ -169,3 +169,8 @@ def test_inline_cap_keeps_most_severe():
     p = plan_review(Findings("s", findings, [], []), diff, RULES, 30)
     assert len(p.inline) == 30 and len(p.outside) == 1
     assert p.inline[0].severity == "critical" and p.outside[0].line == 30
+
+
+def test_schema_has_no_meta_schema_key():
+    # Claude Code's --json-schema validator rejects the 2020-12 meta-schema URI.
+    assert "$schema" not in load_schema()
