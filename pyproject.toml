@@ -9,6 +9,7 @@ dependencies = [
     "PyJWT[crypto]>=2.8",
     "aiohttp>=3.9",
     "jsonschema>=4.21",
+    "markdown-it-py>=4.4.0",
 ]
 
 [project.scripts]
