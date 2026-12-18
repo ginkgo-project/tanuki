@@ -1,0 +1,24 @@
+[Unit]
+Description=Tanuki model proxy
+
+[Container]
+Image=localhost/tanuki-proxy:latest
+ContainerName=tanuki-proxy
+# The internal network for review containers, the default network for the internet.
+Network=tanuki-internal.network
+Network=podman
+# The admin API, for the Tanuki service on this machine only.
+PublishPort=127.0.0.1:8080:8080
+Volume=%h/.config/tanuki/config.toml:/run/tanuki/config.toml:ro
+Volume=%h/.config/tanuki/anthropic.key:/run/secrets/anthropic.key:ro
+Volume=%h/.config/tanuki/proxy-admin.token:/run/secrets/proxy-admin.token:ro
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

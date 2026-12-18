@@ -1,0 +1,14 @@
+[Unit]
+Description=Tanuki review bot
+Requires=tanuki-proxy.service
+After=tanuki-proxy.service
+
+[Service]
+WorkingDirectory=%h/tanuki
+ExecStart=%h/tanuki/.venv/bin/tanuki serve --config %h/.config/tanuki/config.toml
+Restart=always
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

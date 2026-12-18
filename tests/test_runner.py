@@ -67,6 +67,7 @@ def fake_runtime(tmp_path, run_body):
     script = tmp_path / "fake-podman"
     script.write_text(f"""#!/bin/sh
 if [ "$1" = kill ]; then echo "$2" >> {tmp_path}/killed.log; exit 0; fi
+if [ "$1" = rm ]; then echo "$*" >> {tmp_path}/removed.log; exit 0; fi
 {run_body}
 """)
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
@@ -112,3 +113,11 @@ def test_run_review_failure_exit(tmp_path):
     runtime = fake_runtime(tmp_path, "echo boom >&2; exit 3")
     res = run_review(job_paths(tmp_path), runner_cfg(tmp_path, runtime, 30), TOKEN, "n", tmp_path / "t.jsonl")
     assert res.exit_code == 3 and res.is_error and "boom" in res.stderr_tail
+
+
+def test_run_review_removes_leftover_container_first(tmp_path):
+    runtime = fake_runtime(tmp_path, f'test -f {tmp_path}/removed.log || exit 9; cat > /dev/null')
+    res = run_review(job_paths(tmp_path), runner_cfg(tmp_path, runtime, 30), TOKEN, "tanuki-job-3",
+                     tmp_path / "t.jsonl")
+    assert res.exit_code == 0
+    assert (tmp_path / "removed.log").read_text().split() == ["rm", "--force", "--ignore", "tanuki-job-3"]

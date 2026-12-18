@@ -1,0 +1,18 @@
+# The model proxy: holds the API key; the only host review containers can reach.
+# Build from the repository root: podman build -f deploy/proxy/Containerfile .
+ARG UV_VERSION
+FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
+
+FROM docker.io/library/python:3.12-slim-bookworm
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PROJECT_ENVIRONMENT=/app/.venv
+WORKDIR /app
+COPY pyproject.toml uv.lock README.md ./
+COPY src ./src
+RUN uv sync --frozen --no-dev --no-editable && rm -rf /root/.cache /usr/local/bin/uv
+ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
+EXPOSE 8080
+# The secrets are mounted read-only by the Quadlet unit; config.toml holds no secrets.
+CMD ["python", "-m", "tanuki.proxy", "--config", "/run/tanuki/config.toml", \
+     "--api-key-file", "/run/secrets/anthropic.key", \
+     "--admin-token-file", "/run/secrets/proxy-admin.token"]

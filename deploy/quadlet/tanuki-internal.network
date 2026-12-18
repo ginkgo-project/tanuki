@@ -1,0 +1,4 @@
+# Review containers live on this network; its only other member is the proxy.
+[Network]
+NetworkName=tanuki-internal
+Internal=true

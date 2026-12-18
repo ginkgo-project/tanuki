@@ -81,6 +81,9 @@ def run_review(paths: JobPaths, cfg: Config, job_token: str, name: str,
     prompt = (paths.job_dir / "prompt.txt").read_bytes()
     stderr_path = transcript.with_name(transcript.name + ".stderr")
     timed_out = False
+    # A container left over from before a restart would block the name.
+    subprocess.run([cfg.container.runtime, "rm", "--force", "--ignore", name], capture_output=True,
+                   timeout=60)
     with open(transcript, "wb") as out, open(stderr_path, "wb") as err:
         proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=out, stderr=err)
         try:
