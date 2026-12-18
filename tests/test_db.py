@@ -109,3 +109,11 @@ def test_reopen_keeps_data(path):
     c = db.connect(path)
     assert db.queue_length(c) == 1
     c.close()
+
+
+def test_claim_job_specific(conn):
+    first = add(conn, comment_id=1)
+    second = add(conn, comment_id=2, pr=6)
+    assert db.claim_job(conn, second).id == second
+    assert db.claim_job(conn, second) is None
+    assert db.claim_next(conn).id == first

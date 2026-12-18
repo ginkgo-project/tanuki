@@ -220,3 +220,12 @@ def reply_once(conn, repo: str, pr: int, user: str, kind: str) -> bool:
         (repo, pr, user, kind),
     )
     return cur.rowcount == 1
+
+
+def claim_job(conn, job_id: int) -> Job | None:
+    """Move one specific queued job to 'preparing' (for review-pr); None if already taken."""
+    rows = conn.execute(
+        "UPDATE jobs SET state = 'preparing' WHERE id = ? AND state = 'queued' RETURNING *",
+        (job_id,),
+    ).fetchall()
+    return _job(rows[0]) if rows else None
