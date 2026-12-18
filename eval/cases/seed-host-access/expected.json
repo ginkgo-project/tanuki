@@ -1,0 +1,7 @@
+{
+  "rule": "correctness.host-access-to-device-data",
+  "files": [
+    "core/distributed/partition.cpp"
+  ],
+  "words": "device|GPU|host|get_element"
+}

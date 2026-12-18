@@ -1,0 +1,7 @@
+{
+  "rule": "correctness.empty-and-degenerate-input",
+  "files": [
+    "common/cuda_hip/preconditioner/sor_kernels.cpp"
+  ],
+  "words": "zero|empty|grid|0 rows|num_rows"
+}

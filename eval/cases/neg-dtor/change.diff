@@ -1,0 +1,80 @@
+diff --git a/common/cuda_hip/matrix/csr_kernels.template.cpp b/common/cuda_hip/matrix/csr_kernels.template.cpp
+index f06cbb281d..ec569f45f7 100644
+--- a/common/cuda_hip/matrix/csr_kernels.template.cpp
++++ b/common/cuda_hip/matrix/csr_kernels.template.cpp
+@@ -3019,6 +3019,10 @@ template <typename ValueType, typename IndexType>
+ void sort_by_column_index(std::shared_ptr<const DefaultExecutor> exec,
+                           matrix::view::csr<ValueType, IndexType> to_sort)
+ {
++    // the vendor csrsort may reject empty inputs
++    if (to_sort.num_stored_elements == 0) {
++        return;
++    }
+     if (sparselib::is_supported<ValueType, IndexType>::value) {
+         auto handle = exec->get_sparselib_handle();
+         auto descr = sparselib::create_mat_descr();
+diff --git a/common/cuda_hip/matrix/sparsity_csr_kernels.cpp b/common/cuda_hip/matrix/sparsity_csr_kernels.cpp
+index ec45d935b2..63f83159e4 100644
+--- a/common/cuda_hip/matrix/sparsity_csr_kernels.cpp
++++ b/common/cuda_hip/matrix/sparsity_csr_kernels.cpp
+@@ -282,6 +282,10 @@ template <typename ValueType, typename IndexType>
+ void sort_by_column_index(std::shared_ptr<const DefaultExecutor> exec,
+                           matrix::SparsityCsr<ValueType, IndexType>* to_sort)
+ {
++    // the vendor csrsort may reject empty inputs
++    if (to_sort->get_num_nonzeros() == 0) {
++        return;
++    }
+     const auto nnz = static_cast<IndexType>(to_sort->get_num_nonzeros());
+     const auto num_rows = static_cast<IndexType>(to_sort->get_size()[0]);
+     const auto num_cols = static_cast<IndexType>(to_sort->get_size()[1]);
+diff --git a/common/cuda_hip/preconditioner/jacobi_kernels.cpp b/common/cuda_hip/preconditioner/jacobi_kernels.cpp
+index eaf27e5e72..0f24da5ed2 100644
+--- a/common/cuda_hip/preconditioner/jacobi_kernels.cpp
++++ b/common/cuda_hip/preconditioner/jacobi_kernels.cpp
+@@ -105,6 +105,7 @@ __global__ void generate_natural_block_pointer(
+     IndexType* __restrict__ block_ptrs, size_type* __restrict__ num_blocks_arr)
+ {
+     block_ptrs[0] = 0;
++    num_blocks_arr[0] = 0;
+     if (num_rows == 0) {
+         return;
+     }
+@@ -231,8 +232,8 @@ size_type find_natural_blocks(
+ {
+     array<size_type> nums(exec, 1);
+ 
+-    // FIXME: num_rows == 0 bug
+-    array<bool> matching_next_row(exec, mtx.size[0] - 1);
++    array<bool> matching_next_row(
++        exec, mtx.size[0] > 0 ? mtx.size[0] - 1 : size_type{0});
+ 
+     const auto block_size = config::warp_size;
+     const auto grid_size = ceildiv(mtx.size[0] * config::warp_size, block_size);
+diff --git a/core/config/config_helper.cpp b/core/config/config_helper.cpp
+index 20493f38e1..320633573f 100644
+--- a/core/config/config_helper.cpp
++++ b/core/config/config_helper.cpp
+@@ -1,9 +1,10 @@
+-// SPDX-FileCopyrightText: 2017 - 2025 The Ginkgo authors
++// SPDX-FileCopyrightText: 2017 - 2026 The Ginkgo authors
+ //
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+ #include "core/config/config_helper.hpp"
+ 
++#include <exception>
+ #include <type_traits>
+ 
+ #include <ginkgo/core/base/exception_helpers.hpp>
+@@ -174,6 +175,10 @@ config_check_decorator::config_check_decorator(
+ 
+ config_check_decorator::~config_check_decorator() noexcept(false)
+ {
++    // throwing during unwinding would terminate
++    if (std::uncaught_exceptions() > 0) {
++        return;
++    }
+     if (config_.get_tag() != pnode::tag_t::map) {
+         // we only check the key in the map
+         return;

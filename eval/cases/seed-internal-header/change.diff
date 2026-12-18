@@ -1,0 +1,40 @@
+diff --git a/include/ginkgo/core/matrix/csr.hpp b/include/ginkgo/core/matrix/csr.hpp
+--- a/include/ginkgo/core/matrix/csr.hpp
++++ b/include/ginkgo/core/matrix/csr.hpp
+@@ -17,6 +17,24 @@
+ 
+ namespace gko {
+ namespace matrix {
++
++
++/**
++ * Number of rows handled by one OpenMP chunk in the CSR conversion
++ * kernels, chosen so a chunk's row pointers fill a cache line.
++ */
++template <typename IndexType>
++constexpr size_type csr_conversion_chunk_rows =
++    64 / sizeof(IndexType);
++
++
++/** Returns true if `row_ptrs` describes `num_rows` rows. */
++template <typename IndexType>
++inline bool csr_row_ptrs_size_matches(size_type row_ptrs_size,
++                                      size_type num_rows)
++{
++    return row_ptrs_size == num_rows + 1;
++}
+ 
+ 
+ template <typename ValueType>
+diff --git a/core/matrix/csr.cpp b/core/matrix/csr.cpp
+--- a/core/matrix/csr.cpp
++++ b/core/matrix/csr.cpp
+@@ -813,6 +813,8 @@
+     ptr_param<const Csr> other) const
+ {
+     GKO_ASSERT_CONFORMANT(this, other);
++    GKO_ASSERT(csr_row_ptrs_size_matches<IndexType>(
++        other->row_ptrs_.get_size(), other->get_size()[0]));
+     auto result_size = gko::dim<2>{this->get_size()[0], other->get_size()[1]};
+     auto exec = this->get_executor();
+     auto local_other = make_temporary_clone(exec, other);

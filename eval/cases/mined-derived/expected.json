@@ -1,0 +1,10 @@
+{
+  "rule": "correctness.derived-object-drops-state",
+  "files": [
+    "core/solver/lower_trs.cpp",
+    "core/solver/upper_trs.cpp",
+    "include/ginkgo/core/solver/lower_trs.hpp",
+    "include/ginkgo/core/solver/upper_trs.hpp"
+  ],
+  "words": "transpose[\\s\\S]*algorithm|algorithm[\\s\\S]*transpose"
+}

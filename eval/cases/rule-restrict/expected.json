@@ -1,0 +1,7 @@
+{
+  "rule": "correctness.data-shared-between-threads",
+  "files": [
+    "csr_kernels.template.cpp"
+  ],
+  "words": "restrict|alias|stale|register|visib|race"
+}

@@ -1,0 +1,69 @@
+diff --git a/common/unified/base/kernel_launch_reduction.hpp b/common/unified/base/kernel_launch_reduction.hpp
+--- a/common/unified/base/kernel_launch_reduction.hpp
++++ b/common/unified/base/kernel_launch_reduction.hpp
+@@ -13,7 +13,7 @@
+     [] GKO_KERNEL(auto a, auto b) { return a + b; },   \
+         [] GKO_KERNEL(auto a) { return a; }, ValueType \
+     {}
+-#define GKO_KERNEL_REDUCE_MAX(ValueType)                     \
++#define GKO_KERNEL_REDUCE_MAXIMUM(ValueType)                     \
+     [] GKO_KERNEL(auto a, auto b) { return a > b ? a : b; }, \
+         [] GKO_KERNEL(auto a) { return a; }, ValueType       \
+     {}
+diff --git a/common/unified/components/format_conversion_kernels.cpp b/common/unified/components/format_conversion_kernels.cpp
+--- a/common/unified/components/format_conversion_kernels.cpp
++++ b/common/unified/components/format_conversion_kernels.cpp
+@@ -94,7 +94,7 @@
+         [] GKO_KERNEL(auto i, auto row_ptrs) {
+             return row_ptrs[i + 1] - row_ptrs[i];
+         },
+-        GKO_KERNEL_REDUCE_MAX(size_type), result.get_data(),
++        GKO_KERNEL_REDUCE_MAXIMUM(size_type), result.get_data(),
+         row_ptrs.get_size() - 1, row_ptrs);
+     max_nnz = get_element(result, 0);
+ }
+diff --git a/common/unified/matrix/dense_kernels.cpp b/common/unified/matrix/dense_kernels.cpp
+--- a/common/unified/matrix/dense_kernels.cpp
++++ b/common/unified/matrix/dense_kernels.cpp
+@@ -25,7 +25,7 @@
+     count_nonzeros_per_row(exec, source, partial.get_data());
+     run_kernel_reduction(
+         exec, [] GKO_KERNEL(auto i, auto partial) { return partial[i]; },
+-        GKO_KERNEL_REDUCE_MAX(size_type), partial.get_data() + source.size[0],
++        GKO_KERNEL_REDUCE_MAXIMUM(size_type), partial.get_data() + source.size[0],
+         source.size[0], partial);
+     result = get_element(partial, source.size[0]);
+ }
+@@ -55,7 +55,7 @@
+                                         stride_factor)
+                                   : int64{};
+         },
+-        GKO_KERNEL_REDUCE_MAX(int64), slice_sets, 1,
++        GKO_KERNEL_REDUCE_MAXIMUM(int64), slice_sets, 1,
+         gko::dim<2>{num_slices, slice_size}, row_nnz, slice_size, stride_factor,
+         num_rows);
+     components::prefix_sum_nonnegative(exec, slice_sets, num_slices + 1);
+diff --git a/common/unified/matrix/sellp_kernels.cpp b/common/unified/matrix/sellp_kernels.cpp
+--- a/common/unified/matrix/sellp_kernels.cpp
++++ b/common/unified/matrix/sellp_kernels.cpp
+@@ -41,7 +41,7 @@
+                              stride_factor)
+                        : int64{};
+         },
+-        GKO_KERNEL_REDUCE_MAX(int64), slice_sets, 1,
++        GKO_KERNEL_REDUCE_MAXIMUM(int64), slice_sets, 1,
+         gko::dim<2>{num_slices, slice_size}, row_ptrs, slice_size,
+         stride_factor, num_rows);
+     components::prefix_sum_nonnegative(exec, slice_sets, num_slices + 1);
+diff --git a/common/unified/multigrid/pmis_kernels.cpp b/common/unified/multigrid/pmis_kernels.cpp
+--- a/common/unified/multigrid/pmis_kernels.cpp
++++ b/common/unified/multigrid/pmis_kernels.cpp
+@@ -52,7 +52,7 @@
+             }
+             return maxabs;
+         },
+-        GKO_KERNEL_REDUCE_MAX(remove_complex<ValueType>), row_maxabs, 1,
++        GKO_KERNEL_REDUCE_MAXIMUM(remove_complex<ValueType>), row_maxabs, 1,
+         dim<2>{csr->get_size()[0], width}, has_diagonal, row_maxabs,
+         csr->get_const_row_ptrs(), csr->get_const_col_idxs(),
+         csr->get_const_values());

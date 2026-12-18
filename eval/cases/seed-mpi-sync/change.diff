@@ -1,0 +1,13 @@
+diff --git a/core/distributed/assembly.cpp b/core/distributed/assembly.cpp
+--- a/core/distributed/assembly.cpp
++++ b/core/distributed/assembly.cpp
+@@ -89,9 +89,6 @@
+     exec->run(assembly::make_fill_send_buffers(
+         input, part.get(), local_part, send_positions, original_positions,
+         send_row_idxs, send_col_idxs, send_values));
+-    // GPU-aware MPI reads the send buffers directly, so they have to be filled
+-    // before the communication starts
+-    exec->synchronize();
+ 
+     if (use_host_buffer) {
+         send_row_idxs.set_executor(exec->get_host());

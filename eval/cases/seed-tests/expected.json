@@ -1,0 +1,12 @@
+{
+  "rule": "test.reference-and-device-coverage",
+  "files": [
+    "core/matrix/csr_kernels.hpp",
+    "reference/matrix/csr_kernels.cpp",
+    "common/unified/matrix/csr_kernels.cpp",
+    "reference/test/matrix/csr_kernels.cpp",
+    "test/matrix/csr_kernels.cpp",
+    "test/matrix"
+  ],
+  "words": "test"
+}

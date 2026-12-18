@@ -1,0 +1,7 @@
+{
+  "rule": "correctness.assumed-common-stride",
+  "files": [
+    "common/unified/solver/gcr_kernels.cpp"
+  ],
+  "words": "stride"
+}

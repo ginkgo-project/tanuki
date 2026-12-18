@@ -1,0 +1,8 @@
+{
+  "rule": "api.missing-config-registration",
+  "files": [
+    "include/ginkgo/core/solver/cgs2.hpp",
+    "core/solver/cgs2.cpp"
+  ],
+  "words": "config|registry|LinOpFactoryType|parse"
+}

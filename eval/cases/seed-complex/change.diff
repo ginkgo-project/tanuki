@@ -1,0 +1,12 @@
+diff --git a/common/unified/solver/gmres_kernels.cpp b/common/unified/solver/gmres_kernels.cpp
+--- a/common/unified/solver/gmres_kernels.cpp
++++ b/common/unified/solver/gmres_kernels.cpp
+@@ -106,7 +106,7 @@
+                       auto num_rhs, auto num_rows) {
+             auto irhs = col % num_rhs;  // which rhs
+             auto ivec = col / num_rhs;  // which Krylov vector
+-            return conj(bases(ivec * num_rows + row, irhs)) *
++            return bases(ivec * num_rows + row, irhs) *
+                    next_krylov(row, irhs);
+         },
+         GKO_KERNEL_REDUCE_SUM(ValueType), hessenberg_col.values,

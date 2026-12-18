@@ -1,0 +1,10 @@
+{
+  "rule": "arch.missing-kernel-stub",
+  "files": [
+    "core/matrix/csr_kernels.hpp",
+    "core/device_hooks/common_kernels.inc.cpp",
+    "reference/matrix/csr_kernels.cpp",
+    "common/unified/matrix/csr_kernels.cpp"
+  ],
+  "words": "stub"
+}

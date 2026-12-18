@@ -1,0 +1,7 @@
+{
+  "rule": "build.preprocessor-branch-not-built",
+  "files": [
+    "core/base/dispatch_helper.hpp"
+  ],
+  "words": "result_of"
+}

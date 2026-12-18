@@ -1,0 +1,35 @@
+diff --git a/common/cuda_hip/preconditioner/sor_kernels.cpp b/common/cuda_hip/preconditioner/sor_kernels.cpp
+--- a/common/cuda_hip/preconditioner/sor_kernels.cpp
++++ b/common/cuda_hip/preconditioner/sor_kernels.cpp
+@@ -29,20 +29,18 @@
+ 
+     auto inv_weight = as_device_type(one(weight) / weight);
+ 
+-    if (grid_dim > 0) {
+-        using namespace gko::factorization;
++    using namespace gko::factorization;
+ 
+-        factorization::helpers::
+-            initialize_l<<<grid_dim, block_size, 0, exec->get_stream()>>>(
+-                num_rows, system_matrix.row_ptrs, system_matrix.col_idxs,
+-                as_device_type(system_matrix.values), l_mtx.row_ptrs,
+-                l_mtx.col_idxs, as_device_type(l_mtx.values),
+-                triangular_mtx_closure(
+-                    [inv_weight] __device__(auto val) {
+-                        return val * inv_weight;
+-                    },
+-                    identity{}));
+-    }
++    factorization::helpers::
++        initialize_l<<<grid_dim, block_size, 0, exec->get_stream()>>>(
++            num_rows, system_matrix.row_ptrs, system_matrix.col_idxs,
++            as_device_type(system_matrix.values), l_mtx.row_ptrs,
++            l_mtx.col_idxs, as_device_type(l_mtx.values),
++            triangular_mtx_closure(
++                [inv_weight] __device__(auto val) {
++                    return val * inv_weight;
++                },
++                identity{}));
+ }
+ 
+ GKO_INSTANTIATE_FOR_EACH_VALUE_AND_INDEX_TYPE(

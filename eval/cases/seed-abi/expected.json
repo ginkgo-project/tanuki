@@ -1,0 +1,8 @@
+{
+  "rule": "abi.unrecorded-interface-break",
+  "files": [
+    "include/ginkgo/core/matrix/csr.hpp",
+    "core/matrix/csr.cpp"
+  ],
+  "words": "INTERFACE_CHANGE|ABI|break|signature"
+}

@@ -1,0 +1,17 @@
+diff --git a/common/unified/matrix/csr_kernels.cpp b/common/unified/matrix/csr_kernels.cpp
+--- a/common/unified/matrix/csr_kernels.cpp
++++ b/common/unified/matrix/csr_kernels.cpp
+@@ -363,8 +363,11 @@
+         sum.get_size(), orig.row_ptrs, orig.values, sum.get_data());
+ }
+ 
+-GKO_INSTANTIATE_FOR_EACH_VALUE_AND_INDEX_TYPE(
+-    GKO_DECLARE_CSR_ROW_WISE_ABSOLUTE_SUM);
++// abs() of the device complex types does not compile in this lambda
++template GKO_DECLARE_CSR_ROW_WISE_ABSOLUTE_SUM(float, int32);
++template GKO_DECLARE_CSR_ROW_WISE_ABSOLUTE_SUM(float, int64);
++template GKO_DECLARE_CSR_ROW_WISE_ABSOLUTE_SUM(double, int32);
++template GKO_DECLARE_CSR_ROW_WISE_ABSOLUTE_SUM(double, int64);
+ 
+ 
+ }  // namespace csr

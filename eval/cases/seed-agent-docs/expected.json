@@ -1,0 +1,8 @@
+{
+  "rule": "docs.agent-files-out-of-sync",
+  "files": [
+    ".agents/skills/ginkgo-new-kernel/SKILL.md",
+    "common/unified/base/kernel_launch_reduction.hpp"
+  ],
+  "words": "skill|SKILL|agent|AGENTS"
+}

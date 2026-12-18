@@ -1,0 +1,7 @@
+{
+  "rule": "correctness.collective-skipped-on-some-ranks",
+  "files": [
+    "core/distributed/matrix.cpp"
+  ],
+  "words": "collective|hang|deadlock|all ranks|every rank|other ranks"
+}

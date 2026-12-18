@@ -1,0 +1,29 @@
+diff --git a/include/ginkgo/core/matrix/csr.hpp b/include/ginkgo/core/matrix/csr.hpp
+--- a/include/ginkgo/core/matrix/csr.hpp
++++ b/include/ginkgo/core/matrix/csr.hpp
+@@ -342,10 +342,12 @@
+      * @param other  the matrix with which the product will be computed.
+      *               It needs to be sorted by column indices when using
+      *               OmpExecutor or SyclExecutor for `this`.
++     * @param sort_output  whether to sort the column indices of the result.
+      * @return  the product of the two matrices, stored on the same executor as
+      *          this matrix.
+      */
+-    std::unique_ptr<Csr> multiply(ptr_param<const Csr> other) const;
++    std::unique_ptr<Csr> multiply(ptr_param<const Csr> other,
++                                  bool sort_output = true) const;
+ 
+     /**
+      * Computes the sparse matrix product `this * other` on the executor of this
+diff --git a/core/matrix/csr.cpp b/core/matrix/csr.cpp
+--- a/core/matrix/csr.cpp
++++ b/core/matrix/csr.cpp
+@@ -810,7 +810,7 @@
+ 
+ template <typename ValueType, typename IndexType>
+ std::unique_ptr<Csr<ValueType, IndexType>> Csr<ValueType, IndexType>::multiply(
+-    ptr_param<const Csr> other) const
++    ptr_param<const Csr> other, bool sort_output) const
+ {
+     GKO_ASSERT_CONFORMANT(this, other);
+     auto result_size = gko::dim<2>{this->get_size()[0], other->get_size()[1]};

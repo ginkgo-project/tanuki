@@ -1,0 +1,8 @@
+{
+  "rule": "correctness.fix-missing-in-sibling-code",
+  "files": [
+    "jacobi_kernels.dp.cpp",
+    "dpcpp"
+  ],
+  "words": "dpcpp|sycl|dp\\.cpp"
+}

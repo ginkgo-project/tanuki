@@ -1,0 +1,7 @@
+{
+  "rule": "arch.mpi-in-backend-file",
+  "files": [
+    "common/cuda_hip/distributed/vector_kernels.cpp"
+  ],
+  "words": "MPI|mpi"
+}

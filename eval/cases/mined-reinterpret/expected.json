@@ -1,0 +1,8 @@
+{
+  "rule": "correctness.reinterpret-cast-of-memory",
+  "files": [
+    "include/ginkgo/core/log/batch_logger.hpp",
+    "core/log/batch_logger.cpp"
+  ],
+  "words": "align"
+}

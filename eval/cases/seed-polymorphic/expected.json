@@ -1,0 +1,7 @@
+{
+  "rule": "arch.polymorphic-object-in-kernel-module",
+  "files": [
+    "common/unified/matrix/csr_kernels.cpp"
+  ],
+  "words": "create|clone|polymorphic|LinOp|circular|depend|core"
+}

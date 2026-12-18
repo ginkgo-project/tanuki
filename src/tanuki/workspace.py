@@ -191,6 +191,10 @@ def materialize_src(mirror: Mirror, head_sha: str, rules_sha: str, dest: Path,
                     replace_paths: Sequence[str]) -> None:
     """Head tree without .git; the agent files replaced by the rules commit's versions."""
     mirror.archive_to(head_sha, dest)
+    replace_agent_files(mirror, rules_sha, dest, replace_paths)
+
+
+def replace_agent_files(mirror: Mirror, rules_sha: str, dest: Path, replace_paths: Sequence[str]) -> None:
     for rel in replace_paths:
         _remove_path(dest, rel)
     present = [rel for rel in replace_paths if mirror.has_path(rules_sha, rel)]

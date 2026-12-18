@@ -1,0 +1,7 @@
+{
+  "rule": "correctness.throwing-destructor",
+  "files": [
+    "core/config/config_helper.cpp"
+  ],
+  "words": "terminate|unwind"
+}

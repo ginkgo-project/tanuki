@@ -1,0 +1,12 @@
+diff --git a/core/distributed/partition.cpp b/core/distributed/partition.cpp
+--- a/core/distributed/partition.cpp
++++ b/core/distributed/partition.cpp
+@@ -128,7 +128,7 @@
+         offsets_.get_const_data(), part_ids_.get_const_data(), get_num_ranges(),
+         get_num_parts(), num_empty_parts_, starting_indices_.get_data(),
+         part_sizes_.get_data()));
+-    size_ = get_element(offsets_, get_num_ranges());
++    size_ = offsets_.get_const_data()[get_num_ranges()];
+     array<size_type> range_ids(exec);
+     array<int64> num_ranges_per_part(exec);
+     exec->run(partition_kernels::make_build_ranges_by_part(

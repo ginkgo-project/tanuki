@@ -1,0 +1,46 @@
+diff --git a/common/unified/matrix/csr_kernels.cpp b/common/unified/matrix/csr_kernels.cpp
+--- a/common/unified/matrix/csr_kernels.cpp
++++ b/common/unified/matrix/csr_kernels.cpp
+@@ -7,6 +7,9 @@
+ #include <algorithm>
+ 
+ #include <ginkgo/core/base/math.hpp>
++
++#include <ginkgo/core/matrix/csr.hpp>
++#include <ginkgo/core/matrix/dense.hpp>
+ 
+ #include "common/unified/base/kernel_launch.hpp"
+ #include "core/components/prefix_sum_kernels.hpp"
+@@ -352,15 +355,23 @@
+     matrix::view::csr<const ValueType, const IndexType> orig,
+     array<ValueType>& sum)
+ {
+-    run_kernel(
+-        exec,
+-        [] GKO_KERNEL(auto row, auto row_ptrs, auto value_ptr, auto sum_ptr) {
+-            sum_ptr[row] = zero<device_type<ValueType>>();
+-            for (auto k = row_ptrs[row]; k < row_ptrs[row + 1]; ++k) {
+-                sum_ptr[row] += abs(value_ptr[k]);
+-            }
+-        },
+-        sum.get_size(), orig.row_ptrs, orig.values, sum.get_data());
++    // reuse the absolute value and SpMV implementations: sum = |A| * 1
++    const auto num_rows = orig.size[0];
++    const auto nnz = orig.num_stored_elements;
++    auto abs_mtx = matrix::Csr<ValueType, IndexType>::create(
++        exec, orig.size,
++        array<ValueType>{exec, orig.values, orig.values + nnz},
++        array<IndexType>{exec, orig.col_idxs, orig.col_idxs + nnz},
++        array<IndexType>{exec, orig.row_ptrs,
++                         orig.row_ptrs + num_rows + 1});
++    abs_mtx->compute_absolute_inplace();
++    auto ones = matrix::Dense<ValueType>::create(
++        exec, dim<2>{orig.size[1], 1});
++    ones->fill(one<ValueType>());
++    auto result = matrix::Dense<ValueType>::create(
++        exec, dim<2>{num_rows, 1},
++        make_array_view(exec, num_rows, sum.get_data()), 1);
++    abs_mtx->apply(ones, result);
+ }
+ 
+ GKO_INSTANTIATE_FOR_EACH_VALUE_AND_INDEX_TYPE(

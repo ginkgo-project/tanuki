@@ -1,0 +1,8 @@
+{
+  "rule": "correctness.advanced-apply-overwrites-x",
+  "files": [
+    "core/solver/chebyshev.cpp",
+    "core/solver/ir.cpp"
+  ],
+  "words": "beta"
+}

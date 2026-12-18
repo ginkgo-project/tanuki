@@ -1,0 +1,7 @@
+{
+  "rule": "api.internal-in-public-header",
+  "files": [
+    "include/ginkgo/core/matrix/csr.hpp"
+  ],
+  "words": "detail|internal|public|install|API|ABI"
+}

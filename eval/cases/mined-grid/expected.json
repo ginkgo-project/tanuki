@@ -1,0 +1,7 @@
+{
+  "rule": "correctness.grid-dimension-limit",
+  "files": [
+    "cuda/base/kernel_launch_reduction.cuh"
+  ],
+  "words": "65535|grid[\\s\\S]{0,40}limit|limit[\\s\\S]{0,40}grid|maximum grid|max_grid|exceed"
+}

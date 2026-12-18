@@ -1,0 +1,39 @@
+diff --git a/common/cuda_hip/distributed/vector_kernels.cpp b/common/cuda_hip/distributed/vector_kernels.cpp
+--- a/common/cuda_hip/distributed/vector_kernels.cpp
++++ b/common/cuda_hip/distributed/vector_kernels.cpp
+@@ -10,6 +10,8 @@
+ #include <thrust/iterator/zip_iterator.h>
+ #include <thrust/scatter.h>
+ #include <thrust/tuple.h>
++
++#include <mpi.h>
+ 
+ #include <ginkgo/core/base/exception_helpers.hpp>
+ 
+@@ -86,6 +88,26 @@
+     GKO_DECLARE_DISTRIBUTED_VECTOR_BUILD_LOCAL);
+ 
+ 
++template <typename ValueType>
++void compute_global_squared_norm2(
++    std::shared_ptr<const DefaultExecutor> exec,
++    const ValueType* local_values, size_type local_size,
++    MPI_Comm comm, remove_complex<ValueType>* result)
++{
++    using real_type = remove_complex<ValueType>;
++    auto policy = thrust_policy(exec);
++    auto it = thrust::make_transform_iterator(
++        as_device_type(local_values),
++        [] __device__(auto v) { return squared_norm(v); });
++    real_type local = thrust::reduce(policy, it, it + local_size,
++                                     real_type{});
++    MPI_Allreduce(&local, result, 1,
++                  std::is_same<real_type, float>::value ? MPI_FLOAT
++                                                         : MPI_DOUBLE,
++                  MPI_SUM, comm);
++}
++
++
+ }  // namespace distributed_vector
+ }  // namespace GKO_DEVICE_NAMESPACE
+ }  // namespace kernels

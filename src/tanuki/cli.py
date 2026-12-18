@@ -1,4 +1,4 @@
-"""tanuki serve | review-pr"""
+"""tanuki serve | review-pr | eval"""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from tanuki import db
+from tanuki import eval as tev
 from tanuki.config import Config, ConfigError, load_config
 from tanuki.github import GitHubApp
 from tanuki.proxy.client import ProxyAdmin
@@ -75,6 +76,29 @@ def _review_pr(cfg: Config, args) -> int:
     return 0
 
 
+def _eval(cfg: Config, args) -> int:
+    cases = tev.load_cases(args.cases) if args.cases.is_dir() else []
+    if args.only:
+        cases = [c for c in cases if c.name in args.only]
+    if not cases:
+        print(f"no cases to run in {args.cases}", file=sys.stderr)
+        return 2
+    deps = build_deps(cfg)
+    mirror = deps.mirror_for(cfg.github.repos[0])
+    ref = args.rules_ref
+    mirror.fetch([f"+refs/heads/{ref}:refs/heads/{ref}"])
+    rules_sha = mirror.rev_parse(f"refs/heads/{ref}")
+    if not mirror.has_path(rules_sha, cfg.rules.reviewing):
+        print(f"no {cfg.rules.reviewing} on {ref}", file=sys.stderr)
+        return 2
+    scores = tev.run_eval(cfg, cases, mirror, rules_sha, deps.proxy)
+    text = tev.report(scores)
+    if args.out:
+        args.out.write_text(text)
+    print(text, end="")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="tanuki")
     sub = p.add_subparsers(dest="command", required=True)
@@ -86,6 +110,12 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--pr", type=int, required=True)
     r.add_argument("--message", default="")
     r.add_argument("--post", action="store_true", help="post the review (default: print it)")
+    e = sub.add_parser("eval", help="run the evaluation cases and print the scores")
+    e.add_argument("--config", type=Path, required=True)
+    e.add_argument("--cases", type=Path, required=True)
+    e.add_argument("--rules-ref", required=True, help="branch whose agent files to use")
+    e.add_argument("--only", action="append", help="run only this case (repeatable)")
+    e.add_argument("--out", type=Path, help="also write the report here")
     args = p.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s",
@@ -97,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "serve":
         return _serve(cfg)
+    if args.command == "eval":
+        return _eval(cfg, args)
     return _review_pr(cfg, args)
 
 

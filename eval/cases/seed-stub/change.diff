@@ -1,0 +1,141 @@
+diff --git a/core/matrix/csr_kernels.hpp b/core/matrix/csr_kernels.hpp
+--- a/core/matrix/csr_kernels.hpp
++++ b/core/matrix/csr_kernels.hpp
+@@ -315,6 +315,12 @@
+         matrix::view::csr<const ValueType, const IndexType> orig,   \
+         array<ValueType>& sum)
+ 
++#define GKO_DECLARE_CSR_ROW_WISE_MAX_ABS(ValueType, IndexType)   \
++    void row_wise_max_abs(                                        \
++        std::shared_ptr<const DefaultExecutor> exec,              \
++        matrix::view::csr<const ValueType, const IndexType> orig, \
++        array<remove_complex<ValueType>>& max_abs)
++
+ 
+ #define GKO_DECLARE_ALL_AS_TEMPLATES                                        \
+     template <typename MatrixValueType, typename InputValueType,            \
+@@ -404,7 +410,9 @@
+     template <typename IndexType>                                           \
+     GKO_DECLARE_CSR_BENCHMARK_LOOKUP_KERNEL(IndexType);                     \
+     template <typename ValueType, typename IndexType>                       \
+-    GKO_DECLARE_CSR_ROW_WISE_ABSOLUTE_SUM(ValueType, IndexType)
++    GKO_DECLARE_CSR_ROW_WISE_ABSOLUTE_SUM(ValueType, IndexType);         \
++    template <typename ValueType, typename IndexType>                       \
++    GKO_DECLARE_CSR_ROW_WISE_MAX_ABS(ValueType, IndexType)
+ 
+ 
+ GKO_DECLARE_FOR_ALL_EXECUTOR_NAMESPACES(csr, GKO_DECLARE_ALL_AS_TEMPLATES);
+diff --git a/reference/matrix/csr_kernels.cpp b/reference/matrix/csr_kernels.cpp
+--- a/reference/matrix/csr_kernels.cpp
++++ b/reference/matrix/csr_kernels.cpp
+@@ -1650,6 +1650,26 @@
+     GKO_DECLARE_CSR_ROW_WISE_ABSOLUTE_SUM);
+ 
+ 
++template <typename ValueType, typename IndexType>
++void row_wise_max_abs(
++    std::shared_ptr<const DefaultExecutor> exec,
++    matrix::view::csr<const ValueType, const IndexType> orig,
++    array<remove_complex<ValueType>>& max_abs)
++{
++    auto row_ptrs = orig.row_ptrs;
++    auto max_ptr = max_abs.get_data();
++    for (size_type row = 0; row < orig.size[0]; ++row) {
++        max_ptr[row] = zero<remove_complex<ValueType>>();
++        for (auto k = row_ptrs[row]; k < row_ptrs[row + 1]; ++k) {
++            max_ptr[row] = std::max(max_ptr[row], abs(orig.values[k]));
++        }
++    }
++}
++
++GKO_INSTANTIATE_FOR_EACH_VALUE_AND_INDEX_TYPE(
++    GKO_DECLARE_CSR_ROW_WISE_MAX_ABS);
++
++
+ }  // namespace csr
+ }  // namespace reference
+ }  // namespace kernels
+diff --git a/common/unified/matrix/csr_kernels.cpp b/common/unified/matrix/csr_kernels.cpp
+--- a/common/unified/matrix/csr_kernels.cpp
++++ b/common/unified/matrix/csr_kernels.cpp
+@@ -367,6 +367,29 @@
+     GKO_DECLARE_CSR_ROW_WISE_ABSOLUTE_SUM);
+ 
+ 
++template <typename ValueType, typename IndexType>
++void row_wise_max_abs(
++    std::shared_ptr<const DefaultExecutor> exec,
++    matrix::view::csr<const ValueType, const IndexType> orig,
++    array<remove_complex<ValueType>>& max_abs)
++{
++    run_kernel(
++        exec,
++        [] GKO_KERNEL(auto row, auto row_ptrs, auto value_ptr, auto max_ptr) {
++            using real_type = remove_complex<device_type<ValueType>>;
++            auto result = zero<real_type>();
++            for (auto k = row_ptrs[row]; k < row_ptrs[row + 1]; ++k) {
++                result = max(result, abs(value_ptr[k]));
++            }
++            max_ptr[row] = result;
++        },
++        max_abs.get_size(), orig.row_ptrs, orig.values, max_abs.get_data());
++}
++
++GKO_INSTANTIATE_FOR_EACH_VALUE_AND_INDEX_TYPE(
++    GKO_DECLARE_CSR_ROW_WISE_MAX_ABS);
++
++
+ }  // namespace csr
+ }  // namespace GKO_DEVICE_NAMESPACE
+ }  // namespace kernels
+diff --git a/reference/test/matrix/csr_kernels.cpp b/reference/test/matrix/csr_kernels.cpp
+--- a/reference/test/matrix/csr_kernels.cpp
++++ b/reference/test/matrix/csr_kernels.cpp
+@@ -2841,6 +2841,21 @@
+ 
+     gko::array<value_type> sum_result(this->exec, {3, 12, 5});
+     GKO_ASSERT_ARRAY_EQ(sum, sum_result);
++}
++
++
++TYPED_TEST(Csr, CanComputeRowWiseMaxAbs)
++{
++    using real_type = gko::remove_complex<typename TestFixture::value_type>;
++    gko::array<real_type> max_abs(this->exec,
++                                  this->mtx3_sorted->get_size()[0]);
++    this->create_mtx3(this->mtx3_sorted.get(), this->mtx3_unsorted.get());
++
++    gko::kernels::reference::csr::row_wise_max_abs(
++        this->exec, this->mtx3_sorted->get_const_device_view(), max_abs);
++
++    gko::array<real_type> result(this->exec, {2, 8, 3});
++    GKO_ASSERT_ARRAY_EQ(max_abs, result);
+ }
+ 
+ template <typename ValueIndexType>
+diff --git a/test/matrix/csr_kernels.cpp b/test/matrix/csr_kernels.cpp
+--- a/test/matrix/csr_kernels.cpp
++++ b/test/matrix/csr_kernels.cpp
+@@ -93,6 +93,22 @@
+         exec, dx->get_const_device_view(), dsum);
+ 
+     GKO_ASSERT_ARRAY_EQ(sum, dsum);
++}
++
++
++TEST_F(Csr, RowWiseMaxAbsIsEquivalentToRef)
++{
++    set_up_apply_data();
++    using real_type = gko::remove_complex<value_type>;
++    gko::array<real_type> max_abs{ref, x->get_size()[0]};
++    gko::array<real_type> dmax_abs{exec, dx->get_size()[0]};
++
++    gko::kernels::reference::csr::row_wise_max_abs(
++        ref, x->get_const_device_view(), max_abs);
++    gko::kernels::GKO_DEVICE_NAMESPACE::csr::row_wise_max_abs(
++        exec, dx->get_const_device_view(), dmax_abs);
++
++    GKO_ASSERT_ARRAY_EQ(max_abs, dmax_abs);
+ }
+ 
+ 

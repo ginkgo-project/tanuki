@@ -1,0 +1,7 @@
+{
+  "rule": "correctness.mpi-without-stream-sync",
+  "files": [
+    "core/distributed/assembly.cpp"
+  ],
+  "words": "sync|race|finish|complete"
+}

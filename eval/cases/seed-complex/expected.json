@@ -1,0 +1,7 @@
+{
+  "rule": "numerics.complex-semantics",
+  "files": [
+    "common/unified/solver/gmres_kernels.cpp"
+  ],
+  "words": "conj"
+}

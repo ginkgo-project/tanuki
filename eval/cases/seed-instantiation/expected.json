@@ -1,0 +1,7 @@
+{
+  "rule": "build.incomplete-instantiation",
+  "files": [
+    "common/unified/matrix/csr_kernels.cpp"
+  ],
+  "words": "instantiat|complex|half|bfloat|link"
+}

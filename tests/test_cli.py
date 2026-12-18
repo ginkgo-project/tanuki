@@ -62,3 +62,40 @@ def test_cli_bad_config(tmp_path, capsys):
     bad.write_text("nonsense = 1\n")
     assert cli.main(["serve", "--config", str(bad)]) == 2
     assert "unknown top-level key" in capsys.readouterr().err
+
+
+def make_case(root, name, base, expected=None):
+    d = root / name
+    d.mkdir(parents=True)
+    (d / "base").write_text(base + "\n")
+    (d / "change.diff").write_text("diff --git a/src.cpp b/src.cpp\n--- a/src.cpp\n+++ b/src.cpp\n"
+                                   "@@ -1 +1 @@\n-int f() { return 1; }\n+int f() { return 7; }\n")
+    if expected:
+        (d / "expected.json").write_text(json.dumps(expected))
+
+
+def test_cli_eval_writes_report(setup, ginkgo_like_repo, tmp_path, monkeypatch, capsys):
+    from tanuki import eval as tev
+    from tanuki.runner import AgentResult
+    cases = tmp_path / "cases"
+    base = ginkgo_like_repo.sha("develop")
+    make_case(cases, "seed-a", base, {"rule": "other", "files": ["src.cpp"], "words": "seven"})
+    make_case(cases, "neg-b", base)
+    monkeypatch.setattr(tev, "run_review", lambda *a: AgentResult(GOOD, False, 0.01, False, 0, ""))
+    out = tmp_path / "report.md"
+    rc = cli.main(["eval", "--config", str(setup["config"]), "--cases", str(cases), "--rules-ref", "develop",
+                   "--out", str(out)])
+    assert rc == 0
+    text = out.read_text()
+    assert "| seed-a | rule | FAIL |" in text and "| neg-b | control | - | 1 | 1 |" in text
+    assert text in capsys.readouterr().out
+    rc = cli.main(["eval", "--config", str(setup["config"]), "--cases", str(cases), "--rules-ref", "develop",
+                   "--only", "neg-b"])
+    assert rc == 0 and "seed-a" not in capsys.readouterr().out
+
+
+def test_cli_eval_unknown_case(setup, tmp_path, capsys):
+    (tmp_path / "cases").mkdir()
+    rc = cli.main(["eval", "--config", str(setup["config"]), "--cases", str(tmp_path / "cases"),
+                   "--rules-ref", "develop", "--only", "nope"])
+    assert rc == 2 and "no cases" in capsys.readouterr().err
