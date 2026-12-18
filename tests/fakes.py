@@ -136,3 +136,43 @@ class FakeGitHub:
         }
         self.reviews.setdefault((repo, number), []).append(review)
         return {k: review[k] for k in ("id", "body", "commit_id", "state", "user", "html_url")}
+
+
+class FakeProxyAdmin:
+    """Stand-in for tanuki.proxy.client.ProxyAdmin; `usage_after` is what unregister returns."""
+
+    def __init__(self, usage_after=None):
+        from tanuki.proxy.usage import Usage
+        self.usage_after = usage_after or Usage(1000, 200, 0, 0, 0.05, 3)
+        self.registered: dict[str, dict] = {}
+        self.calls: list[tuple] = []
+
+    def register(self, token, job_id, budget_usd, models):
+        self.calls.append(("register", token, job_id, budget_usd, list(models)))
+        self.registered[token] = {"job_id": job_id, "budget_usd": budget_usd, "models": list(models)}
+
+    def usage(self, token):
+        self.calls.append(("usage", token))
+        return self.usage_after
+
+    def unregister(self, token):
+        self.calls.append(("unregister", token))
+        self.registered.pop(token)
+        return self.usage_after
+
+
+def fake_run_review(structured=None, *, is_error=False, cost_usd=0.05, timed_out=False, exit_code=0,
+                    raises=None, seen=None):
+    """A run_review stand-in returning a canned AgentResult; records its arguments in `seen`."""
+    from tanuki.runner import AgentResult
+
+    def run(paths, cfg, job_token, name, transcript):
+        if seen is not None:
+            seen.append({"paths": paths, "token": job_token, "name": name,
+                         "src_files": sorted(p.name for p in paths.src_dir.iterdir()),
+                         "job_files": sorted(p.name for p in paths.job_dir.iterdir())})
+        transcript.write_text('{"type":"result"}\n')
+        if raises is not None:
+            raise raises
+        return AgentResult(structured, is_error, cost_usd, timed_out, exit_code, "")
+    return run
