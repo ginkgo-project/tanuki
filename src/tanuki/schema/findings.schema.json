@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tanuki review findings",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "findings", "follow_ups", "not_checked"],
+  "properties": {
+    "summary": {"type": "string"},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "rule", "path", "line", "start_line", "body", "suggestion"],
+        "properties": {
+          "severity": {"enum": ["critical", "important", "suggestion"]},
+          "rule": {"type": "string"},
+          "path": {"type": "string"},
+          "line": {"type": "integer", "minimum": 1},
+          "start_line": {"type": ["integer", "null"], "minimum": 1},
+          "body": {"type": "string"},
+          "suggestion": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "follow_ups": {"type": "array", "items": {"type": "string"}},
+    "not_checked": {"type": "array", "items": {"type": "string"}}
+  }
+}
