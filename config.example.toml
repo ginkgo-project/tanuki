@@ -1,0 +1,59 @@
+# Example Tanuki configuration. Copy it to ~/.config/tanuki/config.toml on the
+# VM and adjust. Relative paths are resolved against this file's directory.
+
+# Database, repository clones, job logs and work trees.
+state_dir = "var"
+log_retention_days = 90
+
+[github]
+app_id = 0                                   # the App's ID, from its settings page
+private_key_path = "/home/tanuki/.config/tanuki/app.pem"
+bot_login = "gko-tanuki"                     # the name in "@gko-tanuki review"
+# Repositories Tanuki serves. Ginkgo itself is added only once the App is
+# installed there (rollout phase 2).
+repos = ["ginkgo-project/tanuki-playground"]
+poll_interval_s = 10
+missed_command_max_age_h = 24
+
+[auth]
+# GitHub teams ("org/team-slug") whose members may run commands. If empty,
+# org owners, members and repository collaborators may.
+teams = []
+# If not empty, only these users may run commands (rollout phases).
+allowlist = []
+
+[review]
+model = "claude-haiku-5-5"
+# PLACEHOLDERS: set both from the costs measured in the first rollout phase.
+budget_per_review_usd = 1.0
+monthly_budget_usd = 50.0
+concurrency = 3
+timeout_s = 900
+max_inline_comments = 30
+max_message_chars = 1000
+
+[rules]
+# Paths in the Ginkgo repository; the defaults match Ginkgo's layout.
+fallback_branch = "develop"
+
+[container]
+runtime = "podman"
+image = "localhost/tanuki-reviewer:latest"
+network = "tanuki-internal"
+cpus = 1.0
+memory = "1536m"
+pids_limit = 256
+proxy_url = "http://tanuki-proxy:8080"
+
+[proxy]
+admin_url = "http://127.0.0.1:8080"
+admin_token_path = "/home/tanuki/.config/tanuki/proxy-admin.token"
+extra_models = []
+
+# USD per million tokens. PLACEHOLDERS, not real prices: copy the current
+# values for each model from the provider's price list before deploying.
+[prices."claude-haiku-5-5"]
+input = 1.0
+output = 1.0
+cache_write = 1.0
+cache_read = 1.0

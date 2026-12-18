@@ -1,0 +1,20 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run pytest -q
+      - name: shellcheck
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          files=(deploy/**/*.sh)
+          if [ ${#files[@]} -gt 0 ]; then shellcheck "${files[@]}"; fi
