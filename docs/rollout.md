@@ -90,7 +90,29 @@ From these costs: `budget_per_review_usd = 0.5`, about 20 times the most
 expensive case, to leave room for large pull requests (prompts over 100,000
 tokens cost five times as much), and `monthly_budget_usd = 50.0`.
 
-### Next
+### Evaluation with v0.1.1
 
-v0.1.1 changes the output format (a separate `fix` field), so the evaluation
-is run again and compared with the results above.
+v0.1.1 asks for the fix as a separate field. The second run, on the same
+cases and rules:
+
+- **Rule cases: 24 of 24.** `rule-sibling2` passed through
+  `correctness.data-shared-between-threads`, so its first miss was run-to-run
+  variation. `seed-config` passed with a finding that cited `other` instead of
+  `api.missing-config-registration`.
+- **Control cases: 12 findings, 11 critical or important** (v0.1.0: 11 and
+  9). Each case moved by at most one finding; `neg-ppbranch` again had none.
+  None was judged wrong:
+  - 7 ask for a test;
+  - 1 notes that an existing MPI test still asserts the old behaviour, which
+    the PR's left-out tests had updated;
+  - 3 are true positives still on Ginkgo's `develop`: the SYCL
+    `find_natural_blocks` and the public `GKO_DEVICE_ERROR_*` macros again,
+    and `LowerTrs` and `UpperTrs`, whose `transpose()` and `conj_transpose()`
+    drop `unit_diagonal`;
+  - 1 is plausible: the SYCL column reduction does not clamp its second grid
+    dimension, which matters only if SYCL limits it.
+- **Every finding filled in the fix field.**
+- **Cost: $0.29.**
+
+The separate fix field cost no detections; the differences between the two
+runs are within the variation of single runs.
