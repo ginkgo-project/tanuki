@@ -18,7 +18,7 @@ from tanuki.workspace import Mirror, remove_tree
 R = "ginkgo-project/tanuki-playground"
 EXAMPLE = Path(__file__).resolve().parents[1] / "config.example.toml"
 GOOD = {"summary": "Fine.", "findings": [{"severity": "important", "rule": "other", "path": "src.cpp",
-        "line": 2, "start_line": None, "body": "Check g().", "suggestion": None}],
+        "line": 2, "start_line": None, "body": "Check g().", "fix": "", "suggestion": None}],
         "follow_ups": [], "not_checked": []}
 
 

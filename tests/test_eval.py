@@ -17,8 +17,8 @@ EXPECTED = {"rule": "correctness.fix-missing-in-sibling-code", "files": ["jacobi
 
 
 def f(severity="important", path="dpcpp/preconditioner/jacobi_kernels.dp.cpp", body="The SYCL kernel misses it.",
-      rule="correctness.fix-missing-in-sibling-code", suggestion=None):
-    return Finding(severity, rule, path, 10, None, body, suggestion)
+      rule="correctness.fix-missing-in-sibling-code", suggestion=None, fix=""):
+    return Finding(severity, rule, path, 10, None, body, suggestion, fix)
 
 
 def found(*xs):
@@ -40,6 +40,11 @@ def test_score_pass_and_fail():
 def test_words_may_match_path_or_rule_like_the_text_scorer():
     s = tev.score(case(), found(f(body="Missing in the sibling.", path="dpcpp/jacobi_kernels.dp.cpp")))
     assert s.passed is True
+
+
+def test_words_may_match_the_fix():
+    c = tev.Case("rule-race", "a" * 40, "diff", {"rule": "x", "files": ["a.cpp"], "words": "atomic"})
+    assert tev.score(c, found(f(path="core/a.cpp", body="A race.", rule="other", fix="Use an atomic add."))).passed
 
 
 def test_score_ignores_suggestions():
@@ -100,7 +105,8 @@ def test_run_eval_builds_head_tree_and_scores(tmp_path, ginkgo_like_repo, monkey
         transcript.write_text("")
         return AgentResult({"summary": "s", "findings": [{"severity": "critical", "rule": "other",
                             "path": "src.cpp", "line": 1, "start_line": None, "body": "now return 5",
-                            "suggestion": None}], "follow_ups": [], "not_checked": []}, False, 0.01, False, 0, "")
+                            "fix": "", "suggestion": None}], "follow_ups": [], "not_checked": []},
+                           False, 0.01, False, 0, "")
     monkeypatch.setattr(tev, "run_review", fake_run)
     proxy = FakeProxyAdmin()
     (score,) = tev.run_eval(cfg, cases, mirror, repo.sha("develop"), proxy)

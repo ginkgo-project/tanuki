@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import html
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from urllib.parse import quote
 
@@ -18,6 +19,7 @@ _CAPS = (4000, 1000, 250, 60)
 _MAX_LIST_ITEMS = 50
 _LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 _MD = MarkdownIt("commonmark").enable("table")
+_SEVERITY = {"critical": ("🔴", "Critical"), "important": ("🟠", "Important"), "suggestion": ("🔵", "Suggestion")}
 
 REPLIES = {
     "in_progress": "A Tanuki review of this PR is already queued or running; ask again after it is posted.",
@@ -42,6 +44,8 @@ class ReviewMeta:
     rules_fallback: bool
     tanuki_url: str
     comment_id: int
+    rules_path: str
+    rule_anchors: Mapping[str, str]
 
 
 @dataclass(frozen=True)
@@ -92,16 +96,16 @@ def _header(meta: ReviewMeta) -> str:
         who = f"requested by @{meta.requester}"
     else:
         who = "requested by an unrecognized account"
-    line = (f"**Tanuki review** of {meta.head_sha[:7]} · {who} · {meta.model} · "
-            f"rules from {meta.rules_ref}@{meta.rules_sha[:7]}")
-    if meta.rules_fallback:
-        line += " (the target branch has no review rules)"
-    return line
+    return f"**Tanuki review** of {meta.head_sha[:7]} · {who}"
 
 
 def _footer(meta: ReviewMeta) -> str:
-    return ("<sub>Automated review by Tanuki; it can be wrong, so check each finding before "
-            f"acting on it. How it works: {meta.tanuki_url}</sub>\n\n{marker(meta.job_id, meta.comment_id)}")
+    rules = f"rules from {html.escape(meta.rules_ref)}@{meta.rules_sha[:7]}"
+    if meta.rules_fallback:
+        rules += " (the target branch has no review rules)"
+    return (f"<sub>{html.escape(meta.model)} · {rules} · Automated review by Tanuki; it can be wrong, so check "
+            f"each finding before acting on it. How it works: {meta.tanuki_url}</sub>\n\n"
+            f"{marker(meta.job_id, meta.comment_id)}")
 
 
 def _count_line(n_total: int, by_severity: dict[str, int], n_inline: int) -> str:
@@ -109,9 +113,28 @@ def _count_line(n_total: int, by_severity: dict[str, int], n_inline: int) -> str
         return "No findings."
     noun = "finding" if n_total == 1 else "findings"
     verb = "is" if n_inline == 1 else "are"
-    return (f"{n_total} {noun} ({by_severity['critical']} critical, "
-            f"{by_severity['important']} important, {by_severity['suggestion']} suggestion); "
-            f"{n_inline} {verb} inline below.")
+    counts = [f"{_SEVERITY[s][0]} {n} {s}{'s' if s == 'suggestion' and n > 1 else ''}"
+              for s, n in by_severity.items() if n]
+    return f"{n_total} {noun}: {' · '.join(counts)}; {n_inline} {verb} inline below."
+
+
+def _severity(x: Finding) -> str:
+    emoji, label = _SEVERITY[x.severity]
+    return f"{emoji} **{label}**"
+
+
+def _rules_url(meta: ReviewMeta) -> str:
+    return f"https://github.com/{meta.repo}/blob/{meta.rules_sha}/{quote(meta.rules_path, safe='/')}"
+
+
+def _rule(meta: ReviewMeta, rule: str) -> str:
+    """The rule ID, linked to its heading in the rules file when it has one."""
+    anchor = meta.rule_anchors.get(rule)
+    return f"[`{rule}`]({_rules_url(meta)}#{anchor})" if anchor else f"`{rule}`"
+
+
+def _indent(text: str) -> list[str]:
+    return [f"  {line}" if line.strip() else "" for line in text.replace("\r\n", "\n").split("\n")]
 
 
 def _permalink(meta: ReviewMeta, x: Finding) -> str:
@@ -127,31 +150,28 @@ def _permalink(meta: ReviewMeta, x: Finding) -> str:
 def _outside_item(meta: ReviewMeta, x: Finding, cap: int) -> str:
     shown = re.sub(r"[\[\]`\n]", "", x.path)
     where = shown if x.line < 1 else f"{shown}:{x.line}"
-    lines = [f"- {x.severity}: [{where}]({_permalink(meta, x)}) [{x.rule}]"]
-    for body_line in x.body[:cap].replace("\r\n", "\n").split("\n"):
-        lines.append(f"  {body_line}" if body_line.strip() else "")
+    lines = [f"- {_severity(x)} · [{where}]({_permalink(meta, x)}) · {_rule(meta, x.rule)}", *_indent(x.body[:cap])]
+    if x.fix.strip():
+        lines += ["", *_indent(f"**Fix:** {x.fix[:cap]}")]
     return "\n".join(lines)
 
 
-def _bullets(title: str, items: list[str], cap: int) -> str | None:
-    if not items:
-        return None
-    kept = [" ".join(i[: max(cap // 4, 40)].split()) for i in items[:_MAX_LIST_ITEMS]]
-    return title + "\n" + "\n".join(f"- {i}" for i in kept)
+def _bullets(items: list[str], cap: int) -> list[str]:
+    return [f"- {' '.join(i[: max(cap // 4, 40)].split())}" for i in items[:_MAX_LIST_ITEMS]]
 
 
 def _body(plan: ReviewPlan, meta: ReviewMeta, prefixes: Sequence[str]) -> str:
     all_findings = plan.inline + plan.outside
     counts = {s: sum(1 for x in all_findings if x.severity == s)
               for s in ("critical", "important", "suggestion")}
-    allowed = (*prefixes, f"https://github.com/{meta.repo}/blob/{meta.head_sha}/")
+    allowed = (*prefixes, f"https://github.com/{meta.repo}/blob/{meta.head_sha}/", f"{_rules_url(meta)}#")
     head = _header(meta)
     foot = _footer(meta)
 
     def build(cap: int, keep: int) -> str:
         parts = []
         if meta.message:
-            parts.append(f"Focus: {meta.message}" + (" (shortened)" if meta.message_truncated else ""))
+            parts.append(f"**Focus:** {meta.message}" + (" (shortened)" if meta.message_truncated else ""))
         parts.append(_count_line(len(all_findings), counts, len(plan.inline)))
         if plan.summary.strip():
             parts.append(plan.summary[:cap])
@@ -159,13 +179,16 @@ def _body(plan: ReviewPlan, meta: ReviewMeta, prefixes: Sequence[str]) -> str:
             items = [_outside_item(meta, x, cap) for x in plan.outside[:keep]]
             if keep < len(plan.outside):
                 items.append(f"- … {len(plan.outside) - keep} more findings omitted (size limit).")
-            parts.append("Findings outside the diff:\n\n" + "\n".join(items))
-        for title, items in (("Follow-ups:", plan.follow_ups), ("Not checked:", plan.not_checked)):
-            block = _bullets(title, items, cap)
-            if block:
-                parts.append(block)
-        agent = _seal(neutralize("\n\n".join(parts), allowed))
-        return f"{head}\n\n{agent}\n\n{foot}"
+            parts.append("**Findings outside the diff**\n\n" + "\n".join(items))
+        if plan.follow_ups:
+            parts.append("\n".join(["**Follow-ups**", *_bullets(plan.follow_ups, cap)]))
+        blocks = [head, _seal(neutralize("\n\n".join(parts), allowed))]
+        if plan.not_checked:
+            # The raw HTML is ours; the items are neutralized, so they cannot close it.
+            items = _bullets(plan.not_checked, cap)
+            inner = _seal(neutralize("\n".join(items), allowed))
+            blocks.append(f"<details>\n<summary>Not checked ({len(items)})</summary>\n\n{inner}\n\n</details>")
+        return "\n\n".join([*blocks, foot])
 
     n = len(plan.outside)
     for cap in _CAPS:
@@ -191,12 +214,14 @@ def _suggestion_block(s: str) -> str:
     return f"{fence}suggestion\n{s}{fence}"
 
 
-def _comment(x: Finding, prefixes: Sequence[str]) -> dict:
-    head = f"**{x.severity}** [{x.rule}]"
+def _comment(x: Finding, meta: ReviewMeta, prefixes: Sequence[str]) -> dict:
+    head = f"{_severity(x)} · {_rule(meta, x.rule)}"
     text = head
     for cap in _CAPS:
-        body = _seal(neutralize(x.body[:cap], prefixes))
-        text = f"{head}\n{body}"
+        text = f"{head}\n\n{_seal(neutralize(x.body[:cap], prefixes))}"
+        if x.fix.strip():
+            # Labelled before neutralizing, so a fence opened in the fix is closed here.
+            text += "\n\n" + _seal(neutralize(f"**Fix:** {x.fix[:cap]}", prefixes))
         if x.suggestion is not None:
             with_suggestion = f"{text}\n\n{_suggestion_block(x.suggestion)}"
             if len(with_suggestion) <= MAX_BODY:
@@ -216,7 +241,7 @@ def render_review(plan: ReviewPlan, meta: ReviewMeta,
                   allowed_link_prefixes: Sequence[str]) -> ReviewPayload:
     return ReviewPayload(
         body=_body(plan, meta, allowed_link_prefixes),
-        comments=[_comment(x, allowed_link_prefixes) for x in plan.inline],
+        comments=[_comment(x, meta, allowed_link_prefixes) for x in plan.inline],
     )
 
 

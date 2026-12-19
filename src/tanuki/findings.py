@@ -8,12 +8,14 @@ from dataclasses import dataclass, replace
 from importlib import resources
 
 import jsonschema
+from markdown_it import MarkdownIt
 
 from tanuki.diffmap import DiffFile
 
 SEVERITIES = ("critical", "important", "suggestion")
 _RANK = {s: i for i, s in enumerate(SEVERITIES)}
 _RULE_HEADING = re.compile(r"^## ([a-z][a-z0-9-]*\.[a-z0-9][a-z0-9-]*) \(", re.M)
+_MD = MarkdownIt("commonmark")
 
 
 class FindingsError(ValueError):
@@ -29,6 +31,7 @@ class Finding:
     start_line: int | None
     body: str
     suggestion: str | None
+    fix: str = ""
 
 
 @dataclass(frozen=True)
@@ -75,6 +78,26 @@ def rule_ids(reviewing_md: str) -> set[str]:
     return set(_RULE_HEADING.findall(reviewing_md))
 
 
+def rule_anchors(reviewing_md: str) -> dict[str, str]:
+    """Rule ID -> the anchor GitHub gives its heading (github-slugger, repeats numbered)."""
+    tokens = _MD.parse(reviewing_md)
+    seen: dict[str, int] = {}
+    anchors: dict[str, str] = {}
+    for opening, inline in zip(tokens, tokens[1:]):
+        if opening.type != "heading_open":
+            continue
+        text = "".join(c.content for c in inline.children or [] if c.type in ("text", "code_inline"))
+        base = slug = "".join(c for c in text.lower() if c.isalnum() or c in " -_").replace(" ", "-")
+        while slug in seen:
+            seen[base] += 1
+            slug = f"{base}-{seen[base]}"
+        seen[slug] = 0
+        m = _RULE_HEADING.match(f"## {inline.content}") if opening.tag == "h2" else None
+        if m and m.group(1) not in anchors:
+            anchors[m.group(1)] = slug
+    return anchors
+
+
 def _normalize_path(path: str) -> str:
     for prefix in ("/src/", "./"):
         if path.startswith(prefix):
@@ -116,6 +139,7 @@ def _merge(findings: list[Finding]) -> list[Finding]:
             prev,
             severity=severity,
             body=f"{prev.body}\n\n{x.body}",
+            fix="\n\n".join(t for t in (prev.fix, x.fix) if t.strip()),
             start_line=source.start_line,
             suggestion=source.suggestion,
         )

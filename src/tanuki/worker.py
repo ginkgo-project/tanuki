@@ -16,7 +16,7 @@ from pathlib import Path
 from tanuki import db
 from tanuki.config import Config
 from tanuki.diffmap import parse_diff
-from tanuki.findings import FindingsError, parse_findings, plan_review, rule_ids
+from tanuki.findings import FindingsError, parse_findings, plan_review, rule_anchors, rule_ids
 from tanuki.github import GitHubError, Unprocessable
 from tanuki.render import (ReviewMeta, ReviewPayload, failure_reply, marker, render_all_in_body,
                            render_review)
@@ -149,7 +149,8 @@ def _review(deps: Deps, job, logs: Path, post: bool) -> str:
                       model=cfg.review.model, rules_ref=prepared.rules_ref, rules_sha=prepared.rules_sha,
                       message=job.message, message_truncated=job.message_truncated,
                       rules_fallback=prepared.rules_fallback, tanuki_url=cfg.review.tanuki_url,
-                      comment_id=job.comment_id)
+                      comment_id=job.comment_id, rules_path=cfg.rules.reviewing,
+                      rule_anchors=rule_anchors(prepared.reviewing_md))
     prefixes = cfg.review.allowed_link_prefixes
     payload = render_review(plan, meta, prefixes)
     _write_json(logs / "payload.json", asdict(payload))

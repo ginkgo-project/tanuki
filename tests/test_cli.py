@@ -12,7 +12,7 @@ from tanuki.workspace import Mirror, remove_tree
 R = "ginkgo-project/tanuki-playground"
 EXAMPLE = Path(__file__).resolve().parents[1] / "config.example.toml"
 GOOD = {"summary": "Fine.", "findings": [{"severity": "important", "rule": "other", "path": "src.cpp",
-        "line": 2, "start_line": None, "body": "Check g().", "suggestion": None}],
+        "line": 2, "start_line": None, "body": "Check g().", "fix": "", "suggestion": None}],
         "follow_ups": [], "not_checked": []}
 
 
@@ -39,7 +39,7 @@ def test_cli_review_pr_prints_payload(setup, capsys):
                    "--message", "look at g"])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["comments"][0]["path"] == "src.cpp" and "Focus: look at g" in payload["body"]
+    assert payload["comments"][0]["path"] == "src.cpp" and "**Focus:** look at g" in payload["body"]
     assert (R, 1) not in setup["gh"].reviews
     conn = db.connect(setup["state"] / "tanuki.db")
     (comment_id, requester), = conn.execute("SELECT comment_id, requester FROM jobs").fetchall()

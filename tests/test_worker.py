@@ -22,9 +22,10 @@ GOOD = {
     "summary": "One issue in g().",
     "findings": [
         {"severity": "important", "rule": "arch.missing-kernel-stub", "path": "src.cpp", "line": 2,
-         "start_line": None, "body": "g() needs a stub.", "suggestion": "int g() { return 1; }"},
+         "start_line": None, "body": "g() needs a stub.", "fix": "Add one to the stub file.",
+         "suggestion": "int g() { return 1; }"},
         {"severity": "suggestion", "rule": "other", "path": "README.md", "line": 4,
-         "start_line": None, "body": "Mention g().", "suggestion": None},
+         "start_line": None, "body": "Mention g().", "fix": "", "suggestion": None},
     ],
     "follow_ups": [], "not_checked": ["SYCL"],
 }
@@ -74,6 +75,10 @@ def test_happy_path_posts_review_with_inline_comment(env):
     assert review["event"] == "COMMENT" and review["commit_id"] == env["repo"].sha("pr1")
     assert [(c["path"], c["line"]) for c in review["comments"]] == [("src.cpp", 2)]
     assert "```suggestion\nint g() { return 1; }\n```" in review["comments"][0]["body"]
+    assert review["comments"][0]["body"].startswith(
+        f"🟠 **Important** · [`arch.missing-kernel-stub`](https://github.com/{R}/blob/{job.rules_sha}/"
+        "REVIEWING.md#archmissing-kernel-stub-critical-new-kernel-declarations)\n\ng() needs a stub.\n\n"
+        "**Fix:** Add one to the stub file.")
     assert "README.md:4" in review["body"] and review["body"].splitlines()[-1] == marker(job.id, job.comment_id)
     assert reactions(env) == ["rocket"]
     assert job.cost_usd == pytest.approx(0.05) and job.input_tokens == 1000 and job.output_tokens == 200

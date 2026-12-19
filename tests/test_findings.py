@@ -7,14 +7,15 @@ import pytest
 
 from tanuki.diffmap import parse_diff
 from tanuki.findings import (
-    Finding, FindingsError, load_schema, parse_findings, plan_review, rule_ids,
+    Finding, FindingsError, load_schema, parse_findings, plan_review, rule_anchors, rule_ids,
 )
 
 VALID = {
     "summary": "One problem.",
     "findings": [{
         "severity": "important", "rule": "arch.missing-kernel-stub", "path": "core/a.cpp",
-        "line": 12, "start_line": None, "body": "Missing stub.", "suggestion": None,
+        "line": 12, "start_line": None, "body": "Missing stub.", "fix": "Add the stub.",
+        "suggestion": None,
     }],
     "follow_ups": ["check SYCL"],
     "not_checked": [],
@@ -58,8 +59,8 @@ RULES = {"arch.missing-kernel-stub", "correctness.data-shared-between-threads"}
 
 
 def f(path="core/a.cpp", line=11, severity="important", start_line=None,
-      suggestion=None, rule="arch.missing-kernel-stub", body="b"):
-    return Finding(severity, rule, path, line, start_line, body, suggestion)
+      suggestion=None, rule="arch.missing-kernel-stub", body="b", fix=""):
+    return Finding(severity, rule, path, line, start_line, body, suggestion, fix)
 
 
 def plan(*findings, max_inline=30):
@@ -70,7 +71,8 @@ def plan(*findings, max_inline=30):
 def test_valid_output_parses():
     out = parse_findings(VALID)
     assert out.summary == "One problem." and out.follow_ups == ["check SYCL"]
-    assert out.findings[0] == Finding("important", "arch.missing-kernel-stub", "core/a.cpp", 12, None, "Missing stub.", None)
+    assert out.findings[0] == Finding("important", "arch.missing-kernel-stub", "core/a.cpp", 12, None,
+                                      "Missing stub.", None, "Add the stub.")
 
 
 def test_schema_file_is_strict():
@@ -82,6 +84,13 @@ def test_schema_file_is_strict():
 def test_missing_field_rejected():
     data = copy.deepcopy(VALID)
     del data["findings"][0]["line"]
+    with pytest.raises(FindingsError):
+        parse_findings(data)
+
+
+def test_missing_fix_rejected():
+    data = copy.deepcopy(VALID)
+    del data["findings"][0]["fix"]
     with pytest.raises(FindingsError):
         parse_findings(data)
 
@@ -113,6 +122,39 @@ def test_rule_ids_of_real_reviewing_md():
     # Every "## <id> (" heading except the format's own placeholder, `<area>.<slug>`.
     headings = set(re.findall(r"^## ([^\s<>]+\.[^\s<>]+) \(", text, re.M))
     assert headings and rule_ids(text) == headings
+    assert set(rule_anchors(text)) == headings
+
+
+# Headings of Ginkgo's REVIEWING.md and the anchors GitHub gave them (checked 2026-12-19).
+GITHUB_ANCHORS = """\
+## arch.mpi-in-backend-file (critical, .cu .cuh .hip.cpp .dp.cpp and kernel modules)
+
+## build.preprocessor-branch-not-built (important, diffs adding #if or #ifdef branches)
+
+## correctness.host-access-to-device-data (critical, core/ and include/ginkgo/)
+
+## api.internal-in-public-header (important, `include/ginkgo/`)
+
+```
+## arch.in-a-fence (critical, all code)
+```
+"""
+
+
+def test_rule_anchors_match_github():
+    assert rule_anchors(GITHUB_ANCHORS) == {
+        "arch.mpi-in-backend-file": "archmpi-in-backend-file-critical-cu-cuh-hipcpp-dpcpp-and-kernel-modules",
+        "build.preprocessor-branch-not-built":
+            "buildpreprocessor-branch-not-built-important-diffs-adding-if-or-ifdef-branches",
+        "correctness.host-access-to-device-data":
+            "correctnesshost-access-to-device-data-critical-core-and-includeginkgo",
+        "api.internal-in-public-header": "apiinternal-in-public-header-important-includeginkgo",
+    }
+
+
+def test_rule_anchor_after_same_slug_gets_suffix():
+    text = "# archx-critical-a\n\n## arch.x (critical, a)\n"
+    assert rule_anchors(text) == {"arch.x": "archx-critical-a-1"}
 
 
 def test_unknown_rule_becomes_other():
@@ -161,7 +203,7 @@ def test_merge_keeps_range_with_its_suggestion():
 def test_line_zero_accepted_and_goes_to_body():
     data = {"summary": "s", "follow_ups": [], "not_checked": [], "findings": [
         {"severity": "important", "rule": "other", "path": "core/a.cpp", "line": 0, "start_line": 0,
-         "body": "The whole file.", "suggestion": "x"}]}
+         "body": "The whole file.", "fix": "", "suggestion": "x"}]}
     p = plan_review(parse_findings(data), DIFF, RULES, 30)
     assert not p.inline and p.outside[0].line == 0 and p.outside[0].start_line is None
     assert p.outside[0].suggestion is None
@@ -177,11 +219,17 @@ def test_suggestion_kept_when_inline():
 
 
 def test_duplicates_merged():
-    p = plan(f(line=11, severity="suggestion", body="one", suggestion="s1"),
-             f(line=11, severity="critical", body="two", suggestion="s2"))
+    p = plan(f(line=11, severity="suggestion", body="one", suggestion="s1", fix="f1"),
+             f(line=11, severity="critical", body="two", suggestion="s2", fix="f2"))
     assert len(p.inline) == 1
     m = p.inline[0]
     assert m.severity == "critical" and m.body == "one\n\ntwo" and m.suggestion == "s1"
+    assert m.fix == "f1\n\nf2"
+
+
+def test_merge_skips_empty_fixes():
+    (m,) = plan(f(line=11, fix=""), f(line=11, fix="f2"), f(line=11, fix=" ")).inline
+    assert m.fix == "f2"
 
 
 def test_sorted_by_severity_path_line():

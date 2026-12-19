@@ -52,8 +52,8 @@ def load_cases(cases_dir: Path) -> list[Case]:
 
 
 def _text(f) -> str:
-    # What the text scorer matched: the heading (path, line, rule) and the body.
-    text = f"{f.path}:{f.line} [{f.rule}]\n{f.body}\n{f.suggestion or ''}"
+    # What the text scorer matched: the heading (path, line, rule), the body and the fix.
+    text = f"{f.path}:{f.line} [{f.rule}]\n{f.body}\n{f.fix}\n{f.suggestion or ''}"
     return text.replace("**", "").replace("`", "")
 
 
