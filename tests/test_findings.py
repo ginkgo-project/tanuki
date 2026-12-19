@@ -1,4 +1,6 @@
 import copy
+import os
+import re
 from pathlib import Path
 
 import pytest
@@ -103,10 +105,14 @@ def test_rule_ids_from_headings():
 
 
 def test_rule_ids_of_real_reviewing_md():
-    p = Path("/home/pratik/00Sources/ginkgo/4ginkgo/REVIEWING.md")
-    if not p.exists():
-        pytest.skip("no Ginkgo checkout")
-    assert len(rule_ids(p.read_text())) == 23
+    """Set TANUKI_REVIEWING_MD to a Ginkgo REVIEWING.md to check every rule heading parses."""
+    path = os.environ.get("TANUKI_REVIEWING_MD")
+    if not path:
+        pytest.skip("TANUKI_REVIEWING_MD not set")
+    text = Path(path).read_text()
+    # Every "## <id> (" heading except the format's own placeholder, `<area>.<slug>`.
+    headings = set(re.findall(r"^## ([^\s<>]+\.[^\s<>]+) \(", text, re.M))
+    assert headings and rule_ids(text) == headings
 
 
 def test_unknown_rule_becomes_other():
