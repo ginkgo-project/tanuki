@@ -161,3 +161,51 @@ def test_prompt_rendered():
     text = render_prompt("ginkgo-project/ginkgo", 2245)
     assert text.startswith("You are reviewing pull request #2245 of ginkgo-project/ginkgo.")
     assert "{" not in text and "request.txt" in text
+
+
+def test_diff_with_non_utf8_bytes(tmp_path, ginkgo_like_repo):
+    from conftest import git
+    repo = ginkgo_like_repo
+    git(repo.work, "checkout", "-q", "develop")
+    (repo.work / "latin1.txt").write_bytes(b"caf\xe9\n")
+    git(repo.work, "add", "latin1.txt")
+    git(repo.work, "commit", "-q", "-m", "latin-1 text")
+    repo.push("refs/pull/3/head")
+    m = Mirror(tmp_path / "m.git", repo.url)
+    m.fetch(["+refs/heads/develop:refs/heads/develop", "+refs/pull/3/head:refs/pull/3/head"])
+    text = m.diff(m.rev_parse("refs/heads/develop"), m.rev_parse("refs/pull/3/head"))
+    assert "+caf\ufffd" in text
+
+
+def test_fetch_from_stalled_server_times_out_and_frees_the_lock(tmp_path, monkeypatch):
+    import fcntl
+    import socket
+    import subprocess
+    import threading
+    import time
+    from tanuki import workspace
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(5)
+    held = []
+
+    def accept():  # accept connections and never answer
+        try:
+            while True:
+                held.append(srv.accept()[0])
+        except OSError:
+            pass
+    threading.Thread(target=accept, daemon=True).start()
+    monkeypatch.setattr(workspace, "_FETCH_TIMEOUT_S", 2)
+    m = Mirror(tmp_path / "m.git", f"http://127.0.0.1:{srv.getsockname()[1]}/r.git")
+    start = time.monotonic()
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            m.fetch(["+refs/heads/develop:refs/heads/develop"])
+        assert time.monotonic() - start < 10
+        with open(f"{m.path}.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        srv.close()
+        for c in held:
+            c.close()

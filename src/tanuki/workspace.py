@@ -25,6 +25,11 @@ log = logging.getLogger(__name__)
 _REF = re.compile(r"[A-Za-z0-9._/-]+")
 
 
+# A stalled git call must not hold a worker or the mirror lock forever.
+_FETCH_TIMEOUT_S = 1800
+_GIT_TIMEOUT_S = 600
+
+
 class NoRulesError(Exception):
     pass
 
@@ -69,17 +74,25 @@ class Mirror:
     def _env(self, token: str | None = None) -> dict:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        # Give up on transfers slower than 1 kB/s for a minute.
+        config = [("http.lowSpeedLimit", "1000"), ("http.lowSpeedTime", "60")]
         if token:
             # Through the environment, so the token is not on the command line.
             basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-            env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.extraHeader",
-                       GIT_CONFIG_VALUE_0=f"Authorization: Basic {basic}")
+            config.append(("http.extraHeader", f"Authorization: Basic {basic}"))
+        env["GIT_CONFIG_COUNT"] = str(len(config))
+        for i, (key, value) in enumerate(config):
+            env[f"GIT_CONFIG_KEY_{i}"] = key
+            env[f"GIT_CONFIG_VALUE_{i}"] = value
         return env
 
-    def _git(self, *args: str, token: str | None = None, text: bool = True) -> str | bytes:
+    def _git(self, *args: str, token: str | None = None, text: bool = True,
+             timeout: float | None = None) -> str | bytes:
         r = subprocess.run(["git", "--git-dir", str(self.path), *args], check=True,
-                           capture_output=True, text=text, env=self._env(token))
-        return r.stdout
+                           capture_output=True, env=self._env(token),
+                           timeout=_GIT_TIMEOUT_S if timeout is None else timeout)
+        # Diffs and file names need not be UTF-8.
+        return r.stdout.decode("utf-8", "replace") if text else r.stdout
 
     def _init(self) -> None:
         if (self.path / "HEAD").exists():
@@ -97,7 +110,7 @@ class Mirror:
             fcntl.flock(lock, fcntl.LOCK_EX)
             self._init()
             self._git("fetch", "-q", "--no-tags", "--no-write-fetch-head", self.url, *refspecs,
-                      token=self.token())
+                      token=self.token(), timeout=_FETCH_TIMEOUT_S)
 
     def rev_parse(self, ref: str) -> str:
         return self._git("rev-parse", "--verify", f"{ref}^{{commit}}").strip()
