@@ -5,3 +5,6 @@ __pycache__/
 .pytest_cache/
 .superpowers/
 dist/
+# Editor swap and backup files
+.*.sw[a-p]
+*~
