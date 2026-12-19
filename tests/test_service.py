@@ -132,3 +132,47 @@ def test_cleanup_removes_old_logs_only(env):
     assert not (sd / "work" / str(done)).exists() and not (sd / "work" / "99").exists()
     assert (sd / "work" / str(active)).exists()
     assert removed == 3
+
+
+def test_stopping_service_requeues_running_job(env):
+    from tanuki.runner import AgentResult
+    conn = env["conn"]
+    release = threading.Event()
+
+    def killed_on_stop(paths, cfg, token, name, transcript):
+        release.wait(20)  # until the service is told to stop; then the container dies
+        transcript.write_text("")
+        return AgentResult(None, True, None, False, 143, "")
+    jid = db.insert_job(conn, 5, R, 1, "alice", "", False, "2026-12-19T10:00:00Z")
+    deps = dataclasses.replace(env["deps"], run_review=killed_on_stop)
+    stop = threading.Event()
+    t = threading.Thread(target=Service(env["cfg"], deps).run, args=(stop,))
+    t.start()
+    assert wait_for(lambda: db.get_job(conn, jid).state == "running")
+    stop.set()
+    release.set()
+    t.join(timeout=15)
+    assert not t.is_alive()
+    job = db.get_job(conn, jid)
+    assert job.state == "queued" and job.error is None
+    assert not [c for c in env["gh"].issue_comments(R, 1) if "could not finish" in c["body"]]
+
+
+def test_worker_survives_run_job_exception(env, monkeypatch):
+    from tanuki import service as service_mod
+    conn = env["conn"]
+    real = service_mod.run_job
+    calls = []
+
+    def flaky(job, deps, post=True):
+        calls.append(job.id)
+        if len(calls) == 1:
+            raise OSError("disk full")
+        return real(job, deps, post)
+    monkeypatch.setattr(service_mod, "run_job", flaky)
+    cfg = dataclasses.replace(env["cfg"], review=dataclasses.replace(env["cfg"].review, concurrency=1))
+    first = db.insert_job(conn, 5, R, 1, "alice", "", False, "2026-12-19T10:00:00Z")
+    second = db.insert_job(conn, 6, R, 1, "alice", "", False, "2026-12-19T10:00:01Z")
+    with Running(Service(cfg, env["deps"])):
+        assert wait_for(lambda: db.get_job(conn, second).state == "posted", 30)
+    assert calls[0] == first and db.get_job(conn, first).state == "preparing"

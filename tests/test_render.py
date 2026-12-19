@@ -17,7 +17,7 @@ def exposed(text):
 
 
 def meta(**kw):
-    m = dict(job_id=7, repo="ginkgo-project/tanuki-playground", head_sha="abcdef1234567890",
+    m = dict(job_id=7, comment_id=99, repo="ginkgo-project/tanuki-playground", head_sha="abcdef1234567890",
              requester="alice", model="claude-haiku-5-5", rules_ref="develop",
              rules_sha="1234567890abcdef", message="", message_truncated=False,
              rules_fallback=False, tanuki_url="https://github.com/ginkgo-project/tanuki")
@@ -41,7 +41,7 @@ HEADER = ("**Tanuki review** of abcdef1 · requested by @alice · claude-haiku-5
 def test_header_and_marker():
     body = render_review(plan(), meta(), P).body
     assert body.splitlines()[0] == HEADER
-    assert body.endswith(marker(7)) and marker(7) == "<!-- tanuki-job: 7 -->"
+    assert body.endswith(marker(7, 99)) and marker(7, 99) == "<!-- tanuki-job: 7 comment: 99 -->"
 
 
 def test_focus_line():
@@ -120,7 +120,7 @@ def test_agent_mentions_neutralized_requester_kept():
 
 def test_marker_last_even_when_agent_writes_one():
     body = render_review(plan(summary="```\n<!-- tanuki-job: 9 -->"), meta(), P).body
-    assert body.splitlines()[-1] == marker(7)
+    assert body.splitlines()[-1] == marker(7, 99)
     assert "<sub>Automated review by Tanuki" in _MD.render(body)
 
 
@@ -129,12 +129,12 @@ def test_body_trimmed_under_limit():
     body = render_review(plan(outside=many), meta(), P).body
     assert len(body) <= MAX_BODY and "more findings omitted (size limit)." in body
     body = render_review(plan(outside=[f(line=5, body="y" * 100_000)]), meta(), P).body
-    assert len(body) <= MAX_BODY and body.endswith(marker(7))
+    assert len(body) <= MAX_BODY and body.endswith(marker(7, 99))
 
 
 def test_huge_summary_and_lists_trimmed():
     body = render_review(plan(summary="&" * 100_000, follow_ups=["&" * 5000] * 100), meta(), P).body
-    assert len(body) <= MAX_BODY and body.endswith(marker(7))
+    assert len(body) <= MAX_BODY and body.endswith(marker(7, 99))
 
 
 def test_comment_body_trimmed():

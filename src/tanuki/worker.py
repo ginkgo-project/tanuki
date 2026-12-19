@@ -6,6 +6,7 @@ import json
 import logging
 import secrets
 import sqlite3
+import threading
 import traceback
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -34,6 +35,13 @@ class Deps:
     proxy: object
     run_review: Callable[..., AgentResult]
     now: Callable[[], datetime]
+    stop: threading.Event | None = None
+
+
+# Claims after which a job that keeps being interrupted (a crash, not a stop) fails.
+_MAX_ATTEMPTS = 2
+# How long a failing job waits for a stop that may have caused the failure.
+_STOP_GRACE_S = 1.0
 
 
 class JobFailed(Exception):
@@ -44,14 +52,16 @@ def _write_json(path: Path, data) -> None:
     path.write_text(json.dumps(data, indent=2, default=str))
 
 
-def _is_ours(review: dict, job_id: int) -> bool:
+def _is_ours(review: dict, job, bot_login: str) -> bool:
+    if (review.get("user") or {}).get("login") != f"{bot_login}[bot]":
+        return False
     body = (review.get("body") or "").rstrip()
-    return bool(body) and body.splitlines()[-1] == marker(job_id)
+    return bool(body) and body.splitlines()[-1] == marker(job.id, job.comment_id)
 
 
-def _find_posted(gh, job) -> str | None:
-    for review in gh.list_reviews(job.repo, job.pr):
-        if _is_ours(review, job.id):
+def _find_posted(deps: Deps, job) -> str | None:
+    for review in deps.gh.list_reviews(job.repo, job.pr):
+        if _is_ours(review, job, deps.cfg.github.bot_login):
             return review.get("html_url") or ""
     return None
 
@@ -70,7 +80,7 @@ def _react(deps: Deps, job, content: str) -> None:
 
 def _post(deps: Deps, job, prepared: Prepared, payload: ReviewPayload, fallback: ReviewPayload) -> str:
     gh = deps.gh
-    existing = _find_posted(gh, job)
+    existing = _find_posted(deps, job)
     if existing is not None:
         log.info("job %s: review already posted", job.id)
         return existing
@@ -84,7 +94,7 @@ def _post(deps: Deps, job, prepared: Prepared, payload: ReviewPayload, fallback:
                 raise JobFailed("GitHub rejected the review") from None
         except GitHubError as e:
             # The review may have been stored before the error: look before giving up.
-            found = _find_posted(gh, job)
+            found = _find_posted(deps, job)
             if found is not None:
                 return found
             raise JobFailed(f"GitHub error {e.status}") from None
@@ -93,6 +103,14 @@ def _post(deps: Deps, job, prepared: Prepared, payload: ReviewPayload, fallback:
 
 def _review(deps: Deps, job, logs: Path, post: bool) -> str:
     cfg, conn = deps.cfg, deps.conn
+    if post:
+        # A restarted job may have posted before it was interrupted.
+        existing = _find_posted(deps, job)
+        if existing is not None:
+            log.info("job %s: review already posted", job.id)
+            return existing
+    if job.attempts > _MAX_ATTEMPTS:
+        raise JobFailed("interrupted too often")
     prepared = prepare_job(deps.mirror_for(job.repo), deps.gh, job, cfg,
                            cfg.state_dir / "work", cfg.state_dir / "jobs")
     db.set_fields(conn, job.id, head_sha=prepared.head_sha, base_ref=prepared.base_ref,
@@ -127,9 +145,11 @@ def _review(deps: Deps, job, logs: Path, post: bool) -> str:
         raise JobFailed("malformed output") from None
     plan = plan_review(findings, parse_diff(prepared.diff_text), rule_ids(prepared.reviewing_md),
                        cfg.review.max_inline_comments)
-    meta = ReviewMeta(job.id, job.repo, prepared.head_sha, job.requester, cfg.review.model,
-                      prepared.rules_ref, prepared.rules_sha, job.message, job.message_truncated,
-                      prepared.rules_fallback, cfg.review.tanuki_url)
+    meta = ReviewMeta(job_id=job.id, repo=job.repo, head_sha=prepared.head_sha, requester=job.requester,
+                      model=cfg.review.model, rules_ref=prepared.rules_ref, rules_sha=prepared.rules_sha,
+                      message=job.message, message_truncated=job.message_truncated,
+                      rules_fallback=prepared.rules_fallback, tanuki_url=cfg.review.tanuki_url,
+                      comment_id=job.comment_id)
     prefixes = cfg.review.allowed_link_prefixes
     payload = render_review(plan, meta, prefixes)
     _write_json(logs / "payload.json", asdict(payload))
@@ -140,7 +160,8 @@ def _review(deps: Deps, job, logs: Path, post: bool) -> str:
 
 
 def run_job(job: db.Job, deps: Deps, post: bool = True) -> str:
-    """Run a claimed job to 'posted' or 'failed'; never raises."""
+    """Run a claimed job to 'posted' or 'failed', or back to 'queued' when the service is
+    stopping ('interrupted'); never raises."""
     cfg, conn = deps.cfg, deps.conn
     logs = cfg.state_dir / "jobs" / str(job.id)
     logs.mkdir(parents=True, exist_ok=True)
@@ -162,6 +183,12 @@ def run_job(job: db.Job, deps: Deps, post: bool = True) -> str:
         log.exception("job %s: internal error", job.id)
     finally:
         remove_tree(cfg.state_dir / "work" / str(job.id))
+    if deps.stop is not None and deps.stop.wait(_STOP_GRACE_S):
+        # Stopping the service ends the review container too: run the job again after the
+        # restart, without counting this attempt.
+        log.info("job %s: interrupted by a stop (%s); requeued", job.id, reason)
+        db.set_fields(conn, job.id, state="queued", error=None, attempts=max(job.attempts - 1, 0))
+        return "interrupted"
     db.set_fields(conn, job.id, state="failed", error=reason)
     _react(deps, job, "confused")
     if job.comment_id >= 0:

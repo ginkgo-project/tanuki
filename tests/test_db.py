@@ -117,3 +117,27 @@ def test_claim_job_specific(conn):
     assert db.claim_job(conn, second).id == second
     assert db.claim_job(conn, second) is None
     assert db.claim_next(conn).id == first
+
+
+def test_claims_count_attempts(conn):
+    add(conn, comment_id=1)
+    assert db.claim_next(conn).attempts == 1
+    db.requeue_interrupted(conn)
+    assert db.claim_next(conn).attempts == 2
+    other = add(conn, comment_id=2, pr=9)
+    assert db.claim_job(conn, other).attempts == 1
+
+
+def test_migration_adds_attempts_to_old_database(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(db._MIGRATIONS[0])
+    old.execute("INSERT INTO jobs (comment_id, repo, pr, requester, message, message_truncated, state,"
+                " created_at) VALUES (1, 'o/r', 1, 'a', '', 0, 'queued', 't')")
+    old.execute("PRAGMA user_version = 1")
+    old.commit()
+    old.close()
+    c = db.connect(path)
+    assert db.get_job(c, 1).attempts == 0 and db.claim_next(c).attempts == 1
+    c.close()

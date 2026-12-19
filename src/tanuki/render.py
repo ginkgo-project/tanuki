@@ -41,6 +41,7 @@ class ReviewMeta:
     message_truncated: bool
     rules_fallback: bool
     tanuki_url: str
+    comment_id: int
 
 
 @dataclass(frozen=True)
@@ -49,8 +50,9 @@ class ReviewPayload:
     comments: list[dict]
 
 
-def marker(job_id: int) -> str:
-    return f"<!-- tanuki-job: {job_id} -->"
+def marker(job_id: int, comment_id: int) -> str:
+    """Last line of every review; the command's comment ID keeps it unique across databases."""
+    return f"<!-- tanuki-job: {job_id} comment: {comment_id} -->"
 
 
 def failure_reply(reason: str, job_id: int) -> str:
@@ -99,7 +101,7 @@ def _header(meta: ReviewMeta) -> str:
 
 def _footer(meta: ReviewMeta) -> str:
     return ("<sub>Automated review by Tanuki; it can be wrong, so check each finding before "
-            f"acting on it. How it works: {meta.tanuki_url}</sub>\n\n{marker(meta.job_id)}")
+            f"acting on it. How it works: {meta.tanuki_url}</sub>\n\n{marker(meta.job_id, meta.comment_id)}")
 
 
 def _count_line(n_total: int, by_severity: dict[str, int], n_inline: int) -> str:

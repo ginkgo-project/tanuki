@@ -52,6 +52,10 @@ _MIGRATIONS = [
         PRIMARY KEY (repo, pr, user, kind)
     );
     """,
+    # Claims of a job; a job that keeps getting interrupted stops being retried.
+    """
+    ALTER TABLE jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 
@@ -77,6 +81,7 @@ class Job:
     output_tokens: int | None
     review_url: str | None
     error: str | None
+    attempts: int = 0
 
 
 _COLUMNS = tuple(f.name for f in fields(Job))
@@ -151,7 +156,7 @@ def active_job_for_pr(conn, repo: str, pr: int) -> int | None:
 def claim_next(conn) -> Job | None:
     """Move the oldest queued job to 'preparing' and return it; atomic across connections."""
     row = conn.execute(
-        "UPDATE jobs SET state = 'preparing'"
+        "UPDATE jobs SET state = 'preparing', attempts = attempts + 1"
         " WHERE id = (SELECT id FROM jobs WHERE state = 'queued' ORDER BY id LIMIT 1)"
         " AND state = 'queued' RETURNING *"
     ).fetchall()  # read to the end so the write transaction ends here
@@ -225,7 +230,8 @@ def reply_once(conn, repo: str, pr: int, user: str, kind: str) -> bool:
 def claim_job(conn, job_id: int) -> Job | None:
     """Move one specific queued job to 'preparing' (for review-pr); None if already taken."""
     rows = conn.execute(
-        "UPDATE jobs SET state = 'preparing' WHERE id = ? AND state = 'queued' RETURNING *",
+        "UPDATE jobs SET state = 'preparing', attempts = attempts + 1"
+        " WHERE id = ? AND state = 'queued' RETURNING *",
         (job_id,),
     ).fetchall()
     return _job(rows[0]) if rows else None

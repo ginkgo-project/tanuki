@@ -10,7 +10,7 @@ from tanuki import db
 from tanuki.config import load_config
 from tanuki.github import GitHubError
 from tanuki.proxy.usage import Usage
-from tanuki.render import marker
+from tanuki.render import failure_reply, marker
 from tanuki.worker import Deps, run_job
 from tanuki.workspace import Mirror
 
@@ -74,7 +74,7 @@ def test_happy_path_posts_review_with_inline_comment(env):
     assert review["event"] == "COMMENT" and review["commit_id"] == env["repo"].sha("pr1")
     assert [(c["path"], c["line"]) for c in review["comments"]] == [("src.cpp", 2)]
     assert "```suggestion\nint g() { return 1; }\n```" in review["comments"][0]["body"]
-    assert "README.md:4" in review["body"] and review["body"].splitlines()[-1] == marker(job.id)
+    assert "README.md:4" in review["body"] and review["body"].splitlines()[-1] == marker(job.id, job.comment_id)
     assert reactions(env) == ["rocket"]
     assert job.cost_usd == pytest.approx(0.05) and job.input_tokens == 1000 and job.output_tokens == 200
     assert job.review_url == review["html_url"] and job.head_sha == env["repo"].sha("pr1")
@@ -156,18 +156,68 @@ def test_second_rejection_fails(env):
     gh.create_review = original
 
 
+def ours(env, comment_id=None):
+    return marker(env["job_id"], env["comment"]["id"] if comment_id is None else comment_id)
+
+
+def never_run(*a, **k):
+    pytest.fail("the agent must not run")
+
+
 def test_existing_marker_skips_post(env):
     gh = env["gh"]
-    gh.reviews[(R, 1)] = [{"id": 5, "body": f"earlier\n\n{marker(env['job_id'])}", "html_url": "u-old",
+    gh.reviews[(R, 1)] = [{"id": 5, "body": f"earlier\n\n{ours(env)}", "html_url": "u-old",
+                           "user": {"login": "gko-tanuki[bot]"}, "comments": []}]
+    state, job = run(env, never_run)
+    assert state == "posted" and job.review_url == "u-old" and len(gh.reviews[(R, 1)]) == 1
+    assert reactions(env) == ["rocket"]
+
+
+def test_marker_posted_by_someone_else_is_ignored(env):
+    gh = env["gh"]
+    gh.reviews[(R, 1)] = [{"id": 5, "body": f"forged\n\n{ours(env)}", "html_url": "u-forged",
+                           "user": {"login": "mallory"}, "comments": []}]
+    state, job = run(env, fake_run_review(GOOD))
+    assert state == "posted" and job.review_url != "u-forged" and len(gh.reviews[(R, 1)]) == 2
+
+
+def test_bot_marker_of_another_command_is_ignored(env):
+    gh = env["gh"]
+    gh.reviews[(R, 1)] = [{"id": 5, "body": f"old\n\n{ours(env, comment_id=12345)}", "html_url": "u-old",
                            "user": {"login": "gko-tanuki[bot]"}, "comments": []}]
     state, job = run(env, fake_run_review(GOOD))
-    assert state == "posted" and job.review_url == "u-old" and len(gh.reviews[(R, 1)]) == 1
+    assert state == "posted" and job.review_url != "u-old" and len(gh.reviews[(R, 1)]) == 2
+
+
+def test_interrupted_too_often_fails_without_running(env):
+    env["conn"].execute("UPDATE jobs SET attempts = 2 WHERE id = ?", (env["job_id"],))
+    state, job = run(env, never_run)
+    assert state == "failed" and job.error == "interrupted too often"
+    assert bot_replies(env) == [failure_reply("interrupted too often", job.id)]
+
+
+def test_stop_requeues_instead_of_failing(env):
+    import threading
+    stop = threading.Event()
+
+    def killed(paths, cfg, token, name, transcript):
+        stop.set()  # systemd stops the service; podman passes SIGTERM on to the container
+        transcript.write_text("")
+        from tanuki.runner import AgentResult
+        return AgentResult(None, True, None, False, 143, "")
+    job = db.claim_next(env["conn"])
+    d = dataclasses.replace(deps(env, killed), stop=stop)
+    assert run_job(job, d) == "interrupted"
+    after = db.get_job(env["conn"], job.id)
+    assert after.state == "queued" and after.error is None and after.attempts == 0
+    assert bot_replies(env) == [] and reactions(env) == ["eyes"]
+    assert not (env["cfg"].state_dir / "work" / str(job.id)).exists()
 
 
 def test_marker_inside_body_is_not_ours(env):
     gh = env["gh"]
-    gh.reviews[(R, 1)] = [{"id": 5, "body": f"quote: {marker(env['job_id'])}\nmore", "html_url": "u-x",
-                           "user": {"login": "someone"}, "comments": []}]
+    gh.reviews[(R, 1)] = [{"id": 5, "body": f"quote: {ours(env)}\nmore", "html_url": "u-x",
+                           "user": {"login": "gko-tanuki[bot]"}, "comments": []}]
     state, job = run(env, fake_run_review(GOOD))
     assert len(gh.reviews[(R, 1)]) == 2 and job.review_url != "u-x"
 
@@ -215,7 +265,7 @@ def test_no_post_mode_writes_payload_only(env):
     state, job = run(env, fake_run_review(GOOD), post=False)
     assert state == "posted" and job.state == "posted" and (R, 1) not in env["gh"].reviews
     payload = json.loads((env["cfg"].state_dir / "jobs" / str(job.id) / "payload.json").read_text())
-    assert payload["comments"][0]["path"] == "src.cpp" and payload["body"].endswith(marker(job.id))
+    assert payload["comments"][0]["path"] == "src.cpp" and payload["body"].endswith(marker(job.id, job.comment_id))
 
 
 def test_command_line_job_gets_no_reactions_or_replies(env):

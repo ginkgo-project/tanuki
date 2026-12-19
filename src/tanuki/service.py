@@ -29,7 +29,7 @@ class Service:
 
     def _worker(self, stop: threading.Event) -> None:
         conn = db.connect(self.db_path)
-        deps = replace(self.deps, conn=conn)
+        deps = replace(self.deps, conn=conn, stop=stop)
         try:
             while not stop.is_set():
                 try:
@@ -42,7 +42,14 @@ class Service:
                     stop.wait(1)
                     continue
                 log.info("job %s: %s#%s started", job.id, job.repo, job.pr)
-                state = run_job(job, deps)
+                try:
+                    state = run_job(job, deps)
+                except Exception:
+                    # run_job's own failure handling failed (disk full, database locked):
+                    # keep the worker alive; the job is requeued at the next start.
+                    log.exception("job %s: worker error", job.id)
+                    stop.wait(5)
+                    continue
                 log.info("job %s: %s", job.id, state)
         finally:
             conn.close()
