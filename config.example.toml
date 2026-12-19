@@ -24,8 +24,8 @@ allowlist = []
 
 [review]
 model = "claude-haiku-5-5"
-# PLACEHOLDERS: set both from the costs measured in the first rollout phase.
-budget_per_review_usd = 1.0
+# The first evaluation's reviews cost $0.004 to $0.022 each (docs/rollout.md).
+budget_per_review_usd = 0.5
 monthly_budget_usd = 50.0
 concurrency = 3
 timeout_s = 900

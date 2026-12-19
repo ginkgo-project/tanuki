@@ -48,6 +48,7 @@ From the blind tests, with Haiku 5.5, the reviewer as Tanuki configures it
 
 Those runs showed the source at the base commit and asked for the text
 format; Tanuki shows the PR's head and asks for JSON. The first `tanuki eval`
-run is the baseline for later comparisons.
+run is the baseline for later comparisons; its results are in
+[docs/rollout.md](../docs/rollout.md).
 
 `import_cases.py` rebuilt `cases/` from the blind-test patches.
