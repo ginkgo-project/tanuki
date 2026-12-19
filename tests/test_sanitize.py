@@ -1,5 +1,7 @@
 import re
 
+import pytest
+
 from markdown_it import MarkdownIt
 
 from tanuki.sanitize import neutralize
@@ -137,3 +139,102 @@ def test_lookalike_prefix_defused():
 
 def test_plain_cpp_prose_readable():
     assert n("use a < b && c") == "use a &lt; b &amp;&amp; c"
+
+
+# Whole-repo review: block structure that changes when earlier lines are neutralized.
+
+PAYLOAD = '@alice see [the fix](https://evil.example/x) <img src="https://evil.example/t.png"> https://evil.example/y'
+
+
+def assert_inert(out):
+    html = exposed(out)
+    assert "@alice" not in html, (out, html)
+    assert "evil.example" not in re.sub(r"<code>.*?</code>", "", html, flags=re.S), (out, html)
+    assert "<img" not in html and "<script" not in html and "<!--" not in html, (out, html)
+
+
+@pytest.mark.parametrize("text", [
+    f"<!-- x -->\n    {PAYLOAD}",
+    f"<?x ?>\n    {PAYLOAD}",
+    f"<!X>\n    {PAYLOAD}",
+    f"<script></script>\n    {PAYLOAD}",
+    f"<pre></pre>\n    {PAYLOAD}",
+    f"[foo]: /url\n    {PAYLOAD}",
+    f"[foo]: https://github.com/ginkgo-project/x\n    {PAYLOAD}",
+    f"<div>\n~~~\n</div>\n\n~~~\n{PAYLOAD}\n~~~",
+    f"<div>\n```\n</div>\n\n```\n{PAYLOAD}\n```",
+])
+def test_reported_block_bypasses(text):
+    assert_inert(n(text))
+
+
+@pytest.mark.parametrize("text", [
+    "_@alice_", "__@alice__", "*_@alice_*", "_user_@alice", "x_@alice",
+])
+def test_mentions_inside_emphasis_wrapped(text):
+    assert "`@alice`" in n(text)
+
+
+@pytest.mark.parametrize("url", [
+    "HTTPS://evil.example/x", "Http://evil.example/x", "ftp://evil.example/x", "FTP://evil.example/x",
+])
+def test_bare_urls_any_case_and_ftp_defused(url):
+    assert f"`{url}`" in n(f"see {url} now")
+
+
+def test_www_inside_emphasis_defused():
+    assert "`www.evil.example/`" in n("_www.evil.example/_")
+
+
+def test_cross_repo_reference_inside_emphasis_defused():
+    assert "`evil/repo#1`" in n("_evil/repo#1_")
+
+
+@pytest.mark.parametrize("url", [
+    "https://github.com/ginkgo-project/../evil/repo",
+    "https://github.com/ginkgo-project/./../evil/repo",
+    "https://github.com/ginkgo-project/%2e%2e/evil/repo",
+    "https://github.com/ginkgo-project/%2E%2E/evil/repo",
+    "https://github.com/ginkgo-project/..%2fevil/repo",
+    "https://github.com/ginkgo-project\\..\\evil",
+])
+def test_dot_segments_escape_the_allowed_prefix(url):
+    assert url not in exposed(n(f"[x]({url})")).replace("&amp;", "&")
+    assert 'href="' + url not in exposed(n(f"see {url}"))
+    out = n(f"see {url} and [x]({url})")
+    assert f"]({url})" not in out and f"see {url} " not in out
+
+
+def test_allowed_link_with_plain_path_kept():
+    assert n("[x](https://github.com/ginkgo-project/ginkgo/pull/1)") == \
+        "[x](https://github.com/ginkgo-project/ginkgo/pull/1)"
+
+
+_PREFIXES = ["<!-- x -->", "<?x ?>", "<!X>", "<script></script>", "<pre></pre>", "<div>", "</div>",
+             "[foo]: /url", "[foo]: https://github.com/ginkgo-project/x", "```", "~~~", "````", "> ", "- ",
+             "1. ", "    ", "\t", "| a | b |\n|---|---|", "", "<!--", "-->", "`", "``"]
+
+
+def test_fuzz_block_constructs_never_expose_payload():
+    import itertools
+    count = 0
+    for a, b in itertools.product(_PREFIXES, repeat=2):
+        for sep in ("\n", "\n\n"):
+            for indent in ("", "    ", "> ", "- "):
+                assert_inert(n(f"{a}{sep}{b}\n{indent}{PAYLOAD}\n{b}"))
+                count += 1
+    assert count > 4000
+
+
+def test_gate_falls_back_to_one_code_block(monkeypatch):
+    from tanuki import sanitize
+    monkeypatch.setattr(sanitize._Neutralizer, "line", lambda self, line, in_table: line)
+    out = sanitize.neutralize(f"intro\n{PAYLOAD}\n```` x", A)
+    assert_inert(out)
+    assert PAYLOAD in out and out.startswith("`````")
+
+
+def test_indented_code_is_neutralized_like_text():
+    # markdown-it calls the second line code, GitHub continues the paragraph: neither may matter.
+    out = n(f"[foo]: https://github.com/ginkgo-project/x\n    {PAYLOAD}")
+    assert "`@alice`" in out and "<img" not in out
