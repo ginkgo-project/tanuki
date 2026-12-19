@@ -23,7 +23,10 @@ from tanuki.proxy.usage import Usage, add_usage, parse_sse_usage
 log = logging.getLogger("tanuki.proxy")
 
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
-_FORWARD_HEADERS = ("anthropic-version", "anthropic-beta", "content-type")
+# API options and the client's own identification pass through; credentials do not.
+_FORWARD_HEADERS = {"accept", "content-type", "user-agent", "x-app"}
+_FORWARD_PREFIXES = ("anthropic-", "x-stainless-", "x-claude-code-")
+_NEVER_FORWARD = {"anthropic-workspace-id"}
 _DROP_RESPONSE_HEADERS = {"content-length", "transfer-encoding", "connection", "content-encoding",
                           "keep-alive", "server", "date"}
 _MIN_TOKEN = 32
@@ -77,13 +80,16 @@ def make_app(upstream: str, api_key: str, admin_token: str, prices: dict[str, Pr
             return _error(403, "the review's budget is used up")
         counts = not request.path.endswith("/count_tokens")
 
-        headers = {h: request.headers[h] for h in _FORWARD_HEADERS if h in request.headers}
+        headers = {k: v for k, v in request.headers.items()
+                   if (k.lower() in _FORWARD_HEADERS or k.lower().startswith(_FORWARD_PREFIXES))
+                   and k.lower() not in _NEVER_FORWARD}
         headers["x-api-key"] = api_key
         headers["accept-encoding"] = "identity"
         url = upstream + request.path + (f"?{request.query_string}" if request.query_string else "")
         start = time.monotonic()
         try:
-            up = await request.app[_SESSION].post(url, data=io.BytesIO(raw), headers=headers)
+            up = await request.app[_SESSION].post(url, data=io.BytesIO(raw), headers=headers,
+                                                  skip_auto_headers=("User-Agent",))
         except aiohttp.ClientError as e:
             log.warning("job %s model %s upstream error %s", job.job_id, model, type(e).__name__)
             return _error(502, "upstream unreachable")

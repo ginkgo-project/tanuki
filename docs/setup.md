@@ -38,8 +38,16 @@ All four files live in `~tanuki/.config/tanuki/` inside the VM, owned by
 | `config.toml` | from `config.example.toml`: App ID, repositories, allowlist or teams, model prices, budgets; no secrets | both |
 
 In `config.toml`, set `state_dir = "/home/tanuki/.local/state/tanuki"` and
-copy the current prices of the configured model from the provider's price
-list. The proxy refuses models without a price.
+check the model's prices against the provider's price list; the example
+carries the date they were copied. Give every price level the model has: the
+5-minute and 1-hour cache writes, and a `long_context` table if longer prompts
+cost more. The proxy prices each request at its own level, and refuses models
+without a price.
+
+The proxy passes the client's own identification (user agent and the client's
+`anthropic-*`, `x-stainless-*` and `x-claude-code-*` headers) through to the
+API, so the provider sees the requests as Claude Code's. It never forwards
+credentials or a workspace choice.
 
 ## 3. The VM
 

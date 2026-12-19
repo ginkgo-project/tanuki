@@ -85,13 +85,27 @@ class ProxyConfig:
 
 
 @dataclass(frozen=True)
+class LongContextPrice:
+    """Prices for a request whose prompt (input and cache tokens) is over above_tokens."""
+
+    above_tokens: int
+    input: float
+    output: float
+    cache_write: float
+    cache_read: float
+    cache_write_1h: float | None = None
+
+
+@dataclass(frozen=True)
 class Price:
-    """USD per million tokens."""
+    """USD per million tokens; cache_write is the 5-minute cache, cache_write_1h the 1-hour one."""
 
     input: float
     output: float
     cache_write: float
     cache_read: float
+    cache_write_1h: float | None = None
+    long_context: LongContextPrice | None = None
 
 
 @dataclass(frozen=True)
@@ -135,6 +149,12 @@ def _path(value: Any, base_dir: Path) -> Path:
     return p if p.is_absolute() else base_dir / p
 
 
+def _check_price(p: Price | LongContextPrice, table: str) -> None:
+    _check(p.input > 0 and p.output > 0 and p.cache_write >= 0 and p.cache_read >= 0
+           and (p.cache_write_1h is None or p.cache_write_1h >= 0),
+           f"{table}: input and output must be > 0, cache prices >= 0")
+
+
 def _check(cond: bool, msg: str) -> None:
     if not cond:
         raise ConfigError(msg)
@@ -162,12 +182,17 @@ def config_from_dict(data: dict, base_dir: Path) -> Config:
     }
     prices = {}
     for model, values in data.get("prices", {}).items():
+        values = dict(values) if isinstance(values, dict) else values
+        long_values = values.pop("long_context", None) if isinstance(values, dict) else None
         price = _build(Price, f"prices.{model}", values, base_dir)
-        _check(
-            price.input > 0 and price.output > 0
-            and price.cache_write >= 0 and price.cache_read >= 0,
-            f"prices.{model}: input and output must be > 0, cache prices >= 0",
-        )
+        _check_price(price, f"prices.{model}")
+        if long_values is not None:
+            table = f"prices.{model}.long_context"
+            long = _build(LongContextPrice, table, long_values, base_dir)
+            _check(isinstance(long.above_tokens, int) and not isinstance(long.above_tokens, bool)
+                   and long.above_tokens > 0, f"{table}: above_tokens must be a positive integer")
+            _check_price(long, table)
+            price = dataclasses.replace(price, long_context=long)
         prices[model] = price
     cfg = Config(
         **parts,

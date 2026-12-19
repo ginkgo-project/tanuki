@@ -7,7 +7,7 @@ import pytest
 import respx
 from aiohttp import web
 
-from tanuki.config import Price
+from tanuki.config import LongContextPrice, Price
 from tanuki.proxy.app import make_app
 from tanuki.proxy.client import ProxyAdmin
 from tanuki.proxy.usage import Usage, add_usage, parse_sse_usage
@@ -26,6 +26,43 @@ def test_cost_computation():
     assert (u.input_tokens, u.output_tokens, u.cache_write_tokens, u.cache_read_tokens, u.requests) == (
         1_000_000, 200_000, 400_000, 1_000_000, 1)
     assert add_usage(u, {"input_tokens": 1}, PRICES["claude-haiku-5-5"]).requests == 2
+
+
+HAIKU = Price(input=0.10, output=0.50, cache_write=0.125, cache_read=0.01, cache_write_1h=0.20,
+              long_context=LongContextPrice(above_tokens=100_000, input=0.50, output=2.50,
+                                            cache_write=0.625, cache_read=0.05, cache_write_1h=1.00))
+
+
+def test_prompt_over_threshold_priced_at_long_context_level():
+    # The prompt counts input, cache-write and cache-read tokens.
+    over = add_usage(Usage(), {"input_tokens": 1, "cache_creation_input_tokens": 50_000,
+                               "cache_read_input_tokens": 50_000, "output_tokens": 1_000}, HAIKU)
+    assert over.cost_usd == pytest.approx((1 * 0.50 + 50_000 * 0.625 + 50_000 * 0.05
+                                           + 1_000 * 2.50) / 1e6)
+    at = add_usage(Usage(), {"input_tokens": 0, "cache_creation_input_tokens": 50_000,
+                             "cache_read_input_tokens": 50_000, "output_tokens": 1_000}, HAIKU)
+    assert at.cost_usd == pytest.approx((50_000 * 0.125 + 50_000 * 0.01 + 1_000 * 0.50) / 1e6)
+
+
+def test_one_hour_cache_writes_priced_separately():
+    u = add_usage(Usage(), {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 40_000,
+                            "cache_creation": {"ephemeral_5m_input_tokens": 30_000,
+                                               "ephemeral_1h_input_tokens": 10_000}}, HAIKU)
+    assert u.cost_usd == pytest.approx((30_000 * 0.125 + 10_000 * 0.20) / 1e6)
+    # Without a 1-hour price, all cache writes use cache_write.
+    flat = add_usage(Usage(), {"cache_creation_input_tokens": 40_000,
+                               "cache_creation": {"ephemeral_1h_input_tokens": 10_000}},
+                     PRICES["claude-haiku-5-5"])
+    assert flat.cost_usd == pytest.approx(40_000 * 1.25 / 1e6)
+
+
+def test_parse_sse_usage_keeps_cache_write_breakdown():
+    start = {"type": "message_start", "message": {"usage": {
+        "input_tokens": 5, "cache_creation_input_tokens": 7, "cache_read_input_tokens": 0,
+        "cache_creation": {"ephemeral_5m_input_tokens": 3, "ephemeral_1h_input_tokens": 4}}}}
+    sse = f"event: message_start\ndata: {json.dumps(start)}\n\n".encode()
+    assert parse_sse_usage([sse])["cache_creation"] == {"ephemeral_5m_input_tokens": 3,
+                                                        "ephemeral_1h_input_tokens": 4}
 
 
 def test_parse_sse_usage_across_chunk_boundaries():
@@ -88,6 +125,33 @@ async def test_key_swapped_and_job_token_not_forwarded(proxy, upstream):
     assert h["anthropic-version"] == "2023-06-01" and h["anthropic-beta"] == "b1"
     assert "x-extra" not in h and "authorization" not in h
     assert upstream.seen[-1]["query"] == "beta=true"
+
+
+async def test_client_identification_forwarded(proxy, upstream):
+    sent = {**model_headers(), "user-agent": "claude-cli/2.1.352 (external, sdk-cli)", "x-app": "cli",
+            "accept": "application/json", "x-claude-code-session-id": "s-1",
+            "anthropic-dangerous-direct-browser-access": "true", "x-stainless-lang": "js",
+            "x-stainless-package-version": "0.128.0", "authorization": "Bearer nope",
+            "cookie": "c=1", "anthropic-workspace-id": "wrkspc_x"}
+    r = await proxy.post("/v1/messages", headers=sent,
+                         json={"model": "claude-haiku-5-5", "max_tokens": 5, "messages": []})
+    assert r.status == 200
+    h = {k.lower(): v for k, v in upstream.seen[-1]["headers"].items()}
+    for name in ("user-agent", "x-app", "accept", "x-claude-code-session-id",
+                 "anthropic-dangerous-direct-browser-access", "x-stainless-lang",
+                 "x-stainless-package-version"):
+        assert h.get(name) == sent[name], name
+    for name in ("authorization", "cookie", "anthropic-workspace-id", "x-extra"):
+        assert name not in h, name
+
+
+async def test_proxy_adds_no_user_agent_of_its_own(proxy, upstream):
+    headers = {k: v for k, v in model_headers().items() if k != "user-agent"}
+    r = await proxy.post("/v1/messages", headers=headers, skip_auto_headers=("User-Agent",),
+                         json={"model": "claude-haiku-5-5", "max_tokens": 5, "messages": []})
+    assert r.status == 200
+    h = {k.lower(): v for k, v in upstream.seen[-1]["headers"].items()}
+    assert "user-agent" not in h, h.get("user-agent")
 
 
 async def test_unknown_token_401(proxy, upstream):

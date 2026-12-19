@@ -50,10 +50,22 @@ admin_url = "http://127.0.0.1:8080"
 admin_token_path = "/home/tanuki/.config/tanuki/proxy-admin.token"
 extra_models = []
 
-# USD per million tokens. PLACEHOLDERS, not real prices: copy the current
-# values for each model from the provider's price list before deploying.
+# USD per million tokens, from the price list on 2026-12-19
+# (platform.claude.com/docs/en/about-claude/pricing); check them before deploying.
+# cache_write is the 5-minute cache, cache_write_1h the 1-hour one. A request whose
+# prompt (input, cache-write and cache-read tokens) is over long_context.above_tokens
+# is billed entirely at the long_context prices.
 [prices."claude-haiku-5-5"]
-input = 1.0
-output = 1.0
-cache_write = 1.0
-cache_read = 1.0
+input = 0.10
+output = 0.50
+cache_write = 0.125
+cache_write_1h = 0.20
+cache_read = 0.01
+
+[prices."claude-haiku-5-5".long_context]
+above_tokens = 100000
+input = 0.50
+output = 2.50
+cache_write = 0.625
+cache_write_1h = 1.00
+cache_read = 0.05
