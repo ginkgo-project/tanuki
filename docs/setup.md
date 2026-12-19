@@ -61,6 +61,12 @@ the local network) are rejected, and nothing can connect to the VM. The VM
 uses a static address and public DNS servers. Administrators reach it only
 with `lxc exec` on the host.
 
+If Docker is installed on the host, its FORWARD policy (DROP) would cut the
+bridge off. `create-vm.sh` then also installs `tanuki-docker-forward.service`,
+which inserts two `DOCKER-USER` rules for `tanukibr0` (traffic from the bridge,
+and replies to it) whenever Docker starts. They only get the VM's traffic past
+Docker's chain; the ACL still rejects private addresses.
+
 `check-network.sh` must print only PASS lines. If DNS or the internet fails,
 check `lxc network show tanukibr0` and `lxc network acl show tanuki-egress`;
 if the ACL cannot be made to work, replace it with nftables rules on

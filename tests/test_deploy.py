@@ -128,3 +128,23 @@ def test_setup_doc_covers_secrets_and_rotation():
     for want in ("app.pem", "anthropic.key", "proxy-admin.token", "config.toml", "0600", "create-vm.sh",
                  "provision.sh", "check-network.sh", "deploy.sh", "Rotat", "second maintainer"):
         assert want in doc, want
+
+
+def test_create_vm_lets_the_bridge_through_docker(tmp_path):
+    path = fake_path(tmp_path)
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(f'#!/bin/sh\necho "docker $*" >> {tmp_path}/calls.log\nexit 0\n')
+    docker.chmod(docker.stat().st_mode | stat.S_IXUSR)
+    r = subprocess.run(["bash", str(DEPLOY / "vm" / "create-vm.sh"), "--dry-run"], capture_output=True,
+                       text=True, env={**os.environ, "PATH": path})
+    assert r.returncode == 0, r.stderr
+    out = r.stdout
+    assert "/etc/systemd/system/tanuki-docker-forward.service" in out
+    assert "DOCKER-USER -i tanukibr0 -j ACCEPT" in out
+    assert "DOCKER-USER -o tanukibr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT" in out
+    assert "systemctl enable --now tanuki-docker-forward.service" in out
+    assert not (tmp_path / "calls.log").exists()
+
+
+def test_setup_doc_mentions_docker_forwarding():
+    assert "DOCKER-USER" in (ROOT / "docs" / "setup.md").read_text()
