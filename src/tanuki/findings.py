@@ -92,6 +92,15 @@ def _inline_ok(x: Finding, diff: dict[str, DiffFile]) -> bool:
     return x.start_line is None or (x.start_line < x.line and f.hunk_index(x.start_line) == hunk)
 
 
+def _range_start(x: Finding) -> int | None:
+    """None for a single line (start_line == line) or a whole file (line 0); else start_line.
+
+    A start after the line is kept, so the finding goes to the body."""
+    if x.line < 1 or x.start_line is None or x.start_line < 1 or x.start_line == x.line:
+        return None
+    return x.start_line
+
+
 def _merge(findings: list[Finding]) -> list[Finding]:
     merged: dict[tuple[str, int], Finding] = {}
     for x in findings:
@@ -101,11 +110,14 @@ def _merge(findings: list[Finding]) -> list[Finding]:
             merged[key] = x
             continue
         severity = min(prev.severity, x.severity, key=_RANK.__getitem__)
+        # The range and the suggestion belong together: take both from one finding.
+        source = prev if prev.suggestion is not None or x.suggestion is None else x
         merged[key] = replace(
             prev,
             severity=severity,
             body=f"{prev.body}\n\n{x.body}",
-            suggestion=prev.suggestion if prev.suggestion is not None else x.suggestion,
+            start_line=source.start_line,
+            suggestion=source.suggestion,
         )
     return list(merged.values())
 
@@ -114,7 +126,8 @@ def plan_review(f: Findings, diff: dict[str, DiffFile], known_rules: set[str],
                 max_inline: int) -> ReviewPlan:
     cleaned = [
         replace(x, path=_normalize_path(x.path),
-                rule=x.rule if x.rule in known_rules else "other")
+                rule=x.rule if x.rule in known_rules else "other",
+                start_line=_range_start(x))
         for x in f.findings
     ]
     ordered = sorted(_merge(cleaned), key=lambda x: (_RANK[x.severity], x.path, x.line))

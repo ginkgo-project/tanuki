@@ -161,3 +161,8 @@ def test_help_and_replies_exact():
         "missed": "Tanuki was offline when this was posted and missed it; please post the command again.",
     }
     assert failure_reply("timeout", 7) == "Tanuki could not finish this review (timeout; job 7). Please ask again."
+
+
+def test_outside_item_for_whole_file_has_no_line():
+    body = render_review(plan(outside=[f(path="core/b.cpp", line=0)]), meta(), P).body
+    assert "core/b.cpp](https://github.com/" in body and "core/b.cpp:0" not in body and "#L0" not in body

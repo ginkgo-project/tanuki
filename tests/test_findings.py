@@ -134,8 +134,31 @@ def test_range_across_hunks_goes_outside():
     assert not p.inline and p.outside[0].line == 43
 
 
-def test_start_line_not_before_line_goes_outside():
-    assert not plan(f(start_line=12, line=12)).inline
+def test_single_line_range_stays_inline_with_suggestion():
+    (x,) = plan(f(start_line=11, line=11, suggestion="x = 1;")).inline
+    assert x.start_line is None and x.suggestion == "x = 1;"
+
+
+def test_start_line_after_line_goes_outside():
+    assert not plan(f(start_line=12, line=11)).inline
+
+
+def test_merge_keeps_range_with_its_suggestion():
+    p = plan(f(line=12, body="A"), f(line=12, start_line=10, body="B", suggestion="l10\nl11\nl12"))
+    (m,) = p.inline
+    assert (m.start_line, m.suggestion) == (10, "l10\nl11\nl12") and m.body == "A\n\nB"
+    p = plan(f(line=12, start_line=10, body="A"), f(line=12, body="B", suggestion="x"))
+    (m,) = p.inline
+    assert (m.start_line, m.suggestion) == (None, "x")
+
+
+def test_line_zero_accepted_and_goes_to_body():
+    data = {"summary": "s", "follow_ups": [], "not_checked": [], "findings": [
+        {"severity": "important", "rule": "other", "path": "core/a.cpp", "line": 0, "start_line": 0,
+         "body": "The whole file.", "suggestion": "x"}]}
+    p = plan_review(parse_findings(data), DIFF, RULES, 30)
+    assert not p.inline and p.outside[0].line == 0 and p.outside[0].start_line is None
+    assert p.outside[0].suggestion is None
 
 
 def test_suggestion_dropped_when_outside():

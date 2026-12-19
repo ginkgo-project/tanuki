@@ -15,8 +15,8 @@
           "severity": {"enum": ["critical", "important", "suggestion"]},
           "rule": {"type": "string"},
           "path": {"type": "string"},
-          "line": {"type": "integer", "minimum": 1},
-          "start_line": {"type": ["integer", "null"], "minimum": 1},
+          "line": {"type": "integer", "minimum": 0},
+          "start_line": {"type": ["integer", "null"], "minimum": 0},
           "body": {"type": "string"},
           "suggestion": {"type": ["string", "null"]}
         }

@@ -113,14 +113,19 @@ def _count_line(n_total: int, by_severity: dict[str, int], n_inline: int) -> str
 
 
 def _permalink(meta: ReviewMeta, x: Finding) -> str:
-    anchor = (f"#L{x.start_line}-L{x.line}"
-              if x.start_line is not None and x.start_line < x.line else f"#L{x.line}")
+    if x.line < 1:
+        anchor = ""
+    elif x.start_line is not None and x.start_line < x.line:
+        anchor = f"#L{x.start_line}-L{x.line}"
+    else:
+        anchor = f"#L{x.line}"
     return f"https://github.com/{meta.repo}/blob/{meta.head_sha}/{quote(x.path, safe='/')}{anchor}"
 
 
 def _outside_item(meta: ReviewMeta, x: Finding, cap: int) -> str:
     shown = re.sub(r"[\[\]`\n]", "", x.path)
-    lines = [f"- {x.severity}: [{shown}:{x.line}]({_permalink(meta, x)}) [{x.rule}]"]
+    where = shown if x.line < 1 else f"{shown}:{x.line}"
+    lines = [f"- {x.severity}: [{where}]({_permalink(meta, x)}) [{x.rule}]"]
     for body_line in x.body[:cap].replace("\r\n", "\n").split("\n"):
         lines.append(f"  {body_line}" if body_line.strip() else "")
     return "\n".join(lines)
