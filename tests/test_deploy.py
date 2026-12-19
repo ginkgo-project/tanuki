@@ -148,3 +148,14 @@ def test_create_vm_lets_the_bridge_through_docker(tmp_path):
 
 def test_setup_doc_mentions_docker_forwarding():
     assert "DOCKER-USER" in (ROOT / "docs" / "setup.md").read_text()
+
+
+def test_runtime_dir_set_before_any_podman_or_systemctl_call():
+    # sudo -iu tanuki leaves XDG_RUNTIME_DIR unset; podman would then pick another run root
+    # than the systemd units and refuse to start their containers.
+    text = (DEPLOY / "deploy.sh").read_text()
+    export = text.index("export XDG_RUNTIME_DIR")
+    assert export < text.index("podman build") and export < text.index("systemctl --user")
+    assert export < text.index("TANUKI_DEPLOY_STAGE=2 exec")
+    prov = (DEPLOY / "vm" / "provision.sh").read_text()
+    assert ".profile" in prov and "export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/" in prov

@@ -23,4 +23,10 @@ if ! grep -q '^tanuki:' /etc/subuid; then
 fi
 loginctl enable-linger tanuki
 install -d -m 0700 -o tanuki -g tanuki /home/tanuki/.config /home/tanuki/.config/tanuki
+# Login shells (sudo -iu tanuki) get the runtime directory podman and systemctl --user need.
+if ! grep -q XDG_RUNTIME_DIR /home/tanuki/.profile 2>/dev/null; then
+  # shellcheck disable=SC2016  # expanded in tanuki's shell, not here
+  printf '%s\n' 'export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}' >> /home/tanuki/.profile
+  chown tanuki:tanuki /home/tanuki/.profile
+fi
 echo "Provisioned. Put the secrets in /home/tanuki/.config/tanuki (mode 0600), then deploy as tanuki."

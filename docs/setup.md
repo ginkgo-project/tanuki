@@ -86,7 +86,8 @@ its other credentials.
 ## 4. Deploying
 
 Releases are tags of the Tanuki repository. In the VM, as `tanuki`
-(`lxc exec tanuki -- sudo -iu tanuki`):
+(`lxc exec tanuki -- sudo -iu tanuki`; `provision.sh` makes that login set
+`XDG_RUNTIME_DIR`, which `podman` and `systemctl --user` need):
 
 ```sh
 git clone https://github.com/ginkgo-project/tanuki.git ~/tanuki   # first time only

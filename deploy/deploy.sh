@@ -10,6 +10,8 @@ conf=$HOME/.config/tanuki
 repo=${TANUKI_REPO_URL:-https://github.com/ginkgo-project/tanuki.git}
 
 [ "$(id -un)" = tanuki ] || { echo "run as the tanuki user" >&2; exit 1; }
+# sudo -iu leaves this unset; podman and the systemd units must agree on it.
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 for f in config.toml app.pem anthropic.key proxy-admin.token; do
   [ -f "$conf/$f" ] || { echo "missing $conf/$f (see docs/setup.md)" >&2; exit 1; }
   mode=$(stat -c %a "$conf/$f")
@@ -35,7 +37,6 @@ install -d "$HOME/.config/containers/systemd" "$HOME/.config/systemd/user"
 install -m 0644 deploy/quadlet/tanuki-internal.network deploy/quadlet/tanuki-proxy.container \
   "$HOME/.config/containers/systemd/"
 install -m 0644 deploy/systemd/tanuki.service "$HOME/.config/systemd/user/"
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 systemctl --user daemon-reload
 systemctl --user enable tanuki.service
 systemctl --user restart tanuki-proxy.service tanuki.service
